@@ -12,6 +12,14 @@
   <img src="design/marketing/github-hero-unified.png" width="100%" alt="Port Tools 深色与浅色界面，同时展示六个本地 Web 应用">
 </p>
 
+## 让 AI Agent 帮你安装（或直接下载 DMG / Homebrew）
+
+直接下载[最新已签名 DMG](https://github.com/Popcornnnnnnnn/port-tools/releases/latest)、运行 `brew install --cask Popcornnnnnnnn/tap/port-tools`，或者把下面这段话发给 **Claude Code、Codex、Cursor 或任意编程 Agent**，让它帮你装好（或从源码构建）并验证：
+
+```text
+帮我在 Mac（macOS 14+）上安装 https://github.com/Popcornnnnnnnn/port-tools。优先通过 Homebrew Cask（`brew install --cask Popcornnnnnnnn/tap/port-tools`）或最新 GitHub Release DMG 安装（若我要求则按 README 从源码构建），启动 Port Tools，并在需要我于系统设置中批准可选的 `*.localhost` 无端口 helper 时提示我。
+```
+
 ## `lsof` 找到 PID，Port Tools 找到 PID 背后的项目
 
 开发一天之后，`localhost:4178`、`localhost:4317` 和 `localhost:7680` 可能都能打开，但端口号不会告诉你它们分别属于哪个 repository、worktree 和 application。
@@ -68,6 +76,9 @@ Port Tools 不打算替代开发者已经信任的工具，而是连接它们之
 
 从 [GitHub 最新版本](https://github.com/Popcornnnnnnnn/port-tools/releases/latest) 下载已签名的 Apple Silicon 安装包，并将 DMG 中的应用拖入“应用程序”。需要 macOS 14 或更高版本。
 
+<details>
+<summary><strong>从源码构建与验证命令（供 Agent 或贡献者参考）</strong></summary>
+
 ## 构建 v1.0
 
 构建需要 Go 和 Xcode Command Line Tools。生成的应用是自包含的，运行时不需要 Python、Node.js、npm、Homebrew、Docker 或独立代理。
@@ -92,6 +103,8 @@ open "native/.build/Port Tools.app"
 ```bash
 python3 native/trial/verify.py
 ```
+
+</details>
 
 ## v1.0 边界
 

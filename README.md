@@ -12,6 +12,14 @@
   <img src="design/marketing/github-hero-unified.png" width="100%" alt="Port Tools in light and dark appearance with six local Web apps">
 </p>
 
+## Install with your AI agent (or DMG / Homebrew)
+
+Download the [latest signed DMG](https://github.com/Popcornnnnnnnn/port-tools/releases/latest), run `brew install --cask Popcornnnnnnnn/tap/port-tools`, or send this to **Claude Code, Codex, Cursor, or any coding agent** to install (or build from source) and verify it for you:
+
+```text
+Install https://github.com/Popcornnnnnnnn/port-tools on my Mac (macOS 14+). Prefer Homebrew Cask (`brew install --cask Popcornnnnnnnn/tap/port-tools`) or the latest GitHub Release DMG — or build from source following the README if I ask — launch Port Tools, and tell me if System Settings approval is needed for the optional port-free `*.localhost` helper.
+```
+
 ## `lsof` finds a PID. Port Tools finds the project behind it.
 
 After a day of coding, `localhost:4178`, `localhost:4317`, and `localhost:7680` may all respond—but a port number does not tell you which repository, worktree, or application you are looking at.
@@ -68,6 +76,9 @@ Safe stop is intentionally narrow: Docker, other-user, shared-runtime, and unatt
 
 Download the signed Apple Silicon app from the [latest GitHub release](https://github.com/Popcornnnnnnnn/port-tools/releases/latest) and drag it from the DMG to Applications. macOS 14 or later is required.
 
+<details>
+<summary><strong>Build from source &amp; verification commands (for agents or contributors)</strong></summary>
+
 ## Build v1.0
 
 Building requires Go and Xcode Command Line Tools. The resulting app is self-contained and does not require Python, Node.js, npm, Homebrew, Docker, or a separate proxy at runtime.
@@ -92,6 +103,8 @@ Verify the bundle and its critical runtime paths:
 ```bash
 python3 native/trial/verify.py
 ```
+
+</details>
 
 ## v1.0 boundary
 
