@@ -5,7 +5,7 @@ Actions performs unsigned tests and smoke builds; it does not hold Apple or
 Sparkle private keys.
 
 The generated project is normalized to Xcode 15.3 format so the tracked
-project and free `macos-14` GitHub runner remain compatible with Xcode 15.4.
+project remains compatible with Xcode 15.4. CI uses `macos-15` runners.
 
 ## One-time setup
 
