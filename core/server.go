@@ -80,8 +80,8 @@ func inventoryEventDigest(document ScanDocument) [32]byte {
 	return sha256.Sum256(encoded)
 }
 
-func (server *coreServer) scanFreshLocked() (ScanDocument, error) {
-	document, err := scanServices()
+func (server *coreServer) scanFreshLocked(target *probeTarget) (ScanDocument, error) {
+	document, err := scanServicesWithProbe(target)
 	if err != nil {
 		return ScanDocument{}, err
 	}
@@ -100,13 +100,17 @@ func (server *coreServer) scan() (ScanDocument, error) {
 	if !server.cachedScanAt.IsZero() && time.Since(server.cachedScanAt) < time.Second {
 		return server.cachedScan, nil
 	}
-	return server.scanFreshLocked()
+	return server.scanFreshLocked(nil)
 }
 
 func (server *coreServer) scanFresh() (ScanDocument, error) {
+	return server.scanWithProbe(nil)
+}
+
+func (server *coreServer) scanWithProbe(target *probeTarget) (ScanDocument, error) {
 	server.scanMutex.Lock()
 	defer server.scanMutex.Unlock()
-	return server.scanFreshLocked()
+	return server.scanFreshLocked(target)
 }
 
 func (server *coreServer) invalidateScan() {
@@ -136,7 +140,7 @@ func (server *coreServer) apiHandler() http.Handler {
 			"version":                 version,
 			"runtime":                 "self-contained-go-binary",
 			"apiVersions":             []string{"v1"},
-			"implementedCapabilities": []string{"health", "services", "events", "preferences", "routes", "reverse-proxy", "portless-public-urls", "safe-stop", "force-stop"},
+			"implementedCapabilities": []string{"health", "services", "events", "preferences", "routes", "reverse-proxy", "portless-public-urls", "safe-stop", "force-stop", "reprobe"},
 			"selectedProxyEngine":     "net/http/httputil.ReverseProxy",
 			"privileges":              "current-user-unprivileged",
 		})
@@ -276,6 +280,25 @@ func (server *coreServer) apiHandler() http.Handler {
 		}
 		server.invalidateScan()
 		writeJSON(response, http.StatusOK, map[string]any{"alias": request.PathValue("alias"), "removed": true})
+	})
+	mux.HandleFunc("POST /v1/services/{id}/reprobe", func(response http.ResponseWriter, request *http.Request) {
+		target := probeTarget{ID: request.PathValue("id")}
+		if err := json.NewDecoder(io.LimitReader(request.Body, 4096)).Decode(&target); err != nil || target.Started == "" || target.LogicalID == "" {
+			writeError(response, http.StatusBadRequest, errors.New("service identity is required"))
+			return
+		}
+		document, err := server.scanWithProbe(&target)
+		if err != nil {
+			writeError(response, http.StatusInternalServerError, err)
+			return
+		}
+		for _, service := range document.Services {
+			if target.matches(service.ID, service.LogicalID, service.Process) {
+				writeJSON(response, http.StatusOK, service)
+				return
+			}
+		}
+		writeError(response, http.StatusConflict, errors.New("service changed or disappeared"))
 	})
 	mux.HandleFunc("POST /v1/services/{id}/stop-plan", func(response http.ResponseWriter, request *http.Request) {
 		plan, err := server.stops.createPlan(request.PathValue("id"))

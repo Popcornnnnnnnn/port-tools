@@ -4,7 +4,7 @@
   <p><strong>把 localhost 端口还原成项目、应用和服务类型。</strong></p>
   <p>一个本地优先的 macOS 菜单栏工具，用来理解这台 Mac 上已经运行的开发服务。</p>
   <p><a href="README.md">English</a> · <strong>简体中文</strong></p>
-  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">下载 v1.0.7</a></p>
+  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">下载 v1.0.8</a></p>
   <p>macOS 14+ · 原生 SwiftUI · 自包含 Go 核心 · 仅在本机运行</p>
 </div>
 
@@ -70,7 +70,9 @@ Port Tools 不打算替代开发者已经信任的工具，而是连接它们之
 
 原生 SwiftUI 菜单栏界面通过私有、仅当前用户可访问的 Unix socket 与内置 Go 核心通信。Go 核心负责发现监听端口、检查进程树和工作目录、读取 Git 与 application manifest 证据、探测 HTTP/HTTPS 行为、原子化保存别名，并运行仅绑定 loopback 的反向代理。
 
-安全停止保持严格边界：Docker、其他用户、共享 runtime 和无法确认归属的目标会被拒绝。符合条件的目标会获得与进程身份绑定的计划令牌，在发送 `SIGTERM` 前再次进行完整验证；只有目标监听端口真正释放后，才会报告成功。如果明确归属的 unmanaged 服务忽略 SIGTERM，用户需要经过独立的 3 秒红色确认页，core 才会签发第二个一次性计划并精确执行 SIGKILL。
+如果运行中的服务从 API 切换成网页，可以在服务菜单或详情页选择**重新探测服务**。探测会更新自动识别结果，并保留手动设置的显示方式。
+
+Port Tools 会拒绝停止 Docker、其他用户的进程、共享运行时、系统服务、桌面应用和同时匹配多个项目的进程。对于独立进程，请先核对命令和 PID。确认后，Port Tools 会重新验证进程身份，发送 `SIGTERM`，并检查监听端口是否释放。如果未托管服务没有响应，只有进程树和监听端口仍与原计划一致时，才能在单独的 3 秒倒计时后确认发送 `SIGKILL`。
 
 ## 下载
 
@@ -126,4 +128,4 @@ python3 native/trial/verify.py
 - [打包要求](docs/packaging-requirements.md)
 - [发布与公证流程](docs/releasing.md)
 
-Port Tools 1.0.7 已发布。剩余验收和维护从 [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues) 接续。
+Port Tools 1.0.8 已发布。剩余验收和维护从 [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues) 接续。

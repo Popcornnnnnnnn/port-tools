@@ -37,8 +37,8 @@
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
   <link rel="stylesheet" href="./styles/tokens.css?v=20261128">
-  <link rel="stylesheet" href="./styles/main.css?v=20261128">
-  <script defer src="./scripts/main.js?v=20261212"></script>
+  <link rel="stylesheet" href="./styles/main.css?v=1.0.8">
+  <script defer src="./scripts/main.js?v=1.0.8"></script>
 </head>
 <body>
   <a class="skip-link visually-hidden" href="#main-content" data-i18n="nav.skip">Skip to main content</a>
@@ -159,7 +159,7 @@
           </div>
           <div class="trust-item">
             <strong data-i18n="trust.t3Title">Revalidated Safe Stop</strong>
-            <span data-i18n="trust.t3Sub">Refuses Docker &amp; unattributed targets</span>
+            <span data-i18n="trust.t3Sub">Refuses Docker &amp; ambiguous targets</span>
           </div>
           <div class="trust-item">
             <strong data-i18n="trust.t4Title">Local-Only · MIT</strong>
@@ -196,36 +196,39 @@
 
               <div class="helper-bar">
                 <span class="helper-status-text" id="wb-helper-status" data-i18n="wb.helperOn">Port-free addresses are active.</span>
-                <button type="button" class="helper-toggle-btn" id="wb-helper-toggle" aria-pressed="true" data-i18n="wb.helperBtnOn">Helper :80 ON</button>
+                <button type="button" class="helper-toggle-btn" id="wb-helper-toggle" role="switch" aria-checked="true" aria-describedby="wb-helper-status" data-i18n="wb.helperBtnOn">Helper :80 ON</button>
               </div>
 
               <div class="search-wrap">
-                <label class="visually-hidden" for="wb-search" data-i18n="wb.searchLabel">Filter project services</label>
-                <input type="search" id="wb-search" class="search-input" placeholder="Filter projects, branches, or ports…" autocomplete="off">
+                <label class="visually-hidden" for="wb-search" data-i18n="wb.searchLabel">Filter services and listeners</label>
+                <input type="search" id="wb-search" class="search-input" placeholder="Filter projects, services, or ports…" autocomplete="off">
                 <span class="search-kbd" aria-hidden="true">/</span>
               </div>
 
               <div class="svc-list" id="wb-list" role="list"></div>
-              <div class="wb-empty-state" id="wb-empty" role="status" hidden></div>
+              <div class="wb-empty-state" id="wb-empty" hidden>
+                <p role="status" data-i18n="wb.empty">No services match that filter.</p>
+                <button type="button" class="row-btn" id="wb-clear-search" data-i18n="wb.clearSearch">Clear search</button>
+              </div>
 
               <div class="disclosure-block">
                 <button type="button" class="disclosure-btn" id="wb-toggle-web-other" aria-expanded="false" aria-controls="wb-other-web-list">
-                  <span data-i18n="wb.otherWeb">Other Web endpoints</span>
+                  <span data-i18n="wb.otherWeb">Other Web endpoints (read-only)</span>
                   <span class="count-badge">2</span>
                 </button>
                 <ul class="disclosure-list" id="wb-other-web-list" hidden>
-                  <li><code>127.0.0.1:24678</code> · <span data-i18n="wb.otherWeb1">Vite HMR status socket (loopback)</span></li>
-                  <li><code>127.0.0.1:4322</code> · <span data-i18n="wb.otherWeb2">Preview docs health endpoint (HTTP 404)</span></li>
+                  <li><button type="button" class="secondary-row" data-secondary="vite-hmr" data-reason="ins.secondaryWeb" aria-controls="wb-inspector"><code>127.0.0.1:24678</code> · <span data-i18n="wb.otherWeb1">Vite HMR status socket (loopback)</span></button></li>
+                  <li><button type="button" class="secondary-row" data-secondary="docs-health" data-reason="ins.secondaryWeb" aria-controls="wb-inspector"><code>127.0.0.1:4322</code> · <span data-i18n="wb.otherWeb2">Preview docs health endpoint (HTTP 404)</span></button></li>
                 </ul>
 
                 <button type="button" class="disclosure-btn" id="wb-toggle-listeners" aria-expanded="false" aria-controls="wb-other-listeners-list">
-                  <span data-i18n="wb.otherListeners">Other listeners</span>
+                  <span data-i18n="wb.otherListeners">Other listeners (read-only)</span>
                   <span class="count-badge">3</span>
                 </button>
                 <ul class="disclosure-list" id="wb-other-listeners-list" hidden>
-                  <li><code>127.0.0.1:6379</code> · <span data-i18n="wb.otherLis1">redis-server (non-HTTP TCP)</span></li>
-                  <li><code>127.0.0.1:5432</code> · <span data-i18n="wb.otherLis2">postgres (non-HTTP TCP)</span></li>
-                  <li><code>*:5353</code> · <span data-i18n="wb.otherLis3">mDNSResponder (system)</span></li>
+                  <li><button type="button" class="secondary-row" data-secondary="redis" data-reason="ins.secondaryTcp" aria-controls="wb-inspector"><code>127.0.0.1:6379</code> · <span data-i18n="wb.otherLis1">redis-server (non-HTTP TCP)</span></button></li>
+                  <li><button type="button" class="secondary-row" data-secondary="postgres" data-reason="ins.secondaryTcp" aria-controls="wb-inspector"><code>127.0.0.1:5432</code> · <span data-i18n="wb.otherLis2">postgres (non-HTTP TCP)</span></button></li>
+                  <li><button type="button" class="secondary-row" data-secondary="mdns" data-reason="ins.secondarySystem" aria-controls="wb-inspector"><code>*:5353</code> · <span data-i18n="wb.otherLis3">mDNSResponder (system)</span></button></li>
                 </ul>
               </div>
 
@@ -376,7 +379,7 @@
           <article class="feature-card">
             <span class="feature-tag" data-i18n="arch.c3Tag">SAFE STOP</span>
             <h3 data-i18n="arch.c3Title">Single-Use Plan &amp; Refusal Policy</h3>
-            <p data-i18n="arch.c3Body">Docker, other-user, shared-runtime, and unattributed listeners are refused. Only unmanaged owned services ignoring SIGTERM can trigger the 3-second red SIGKILL sheet.</p>
+            <p data-i18n="arch.c3Body">Review the command and PID for standalone services. Ambiguous project matches are blocked. Force stop requires the same process tree and listeners after SIGTERM.</p>
           </article>
 
           <article class="feature-card">

@@ -1302,11 +1302,15 @@ func nextCachedObservation(observation ObservationRecord, process ProcessRecord,
 }
 
 func observeCached(listener discoveredListener, process ProcessRecord, management ManagementRecord) ObservationRecord {
+	return observeWithPolicy(listener, process, management, false)
+}
+
+func observeWithPolicy(listener discoveredListener, process ProcessRecord, management ManagementRecord, force bool) ObservationRecord {
 	cacheKey := listenerCacheKey(listener, process, management)
 	now := time.Now()
 	observationCache.Lock()
 	previous, exists := observationCache.entries[cacheKey]
-	if exists && (previous.settled || now.Before(previous.expiresAt)) {
+	if !force && exists && (previous.settled || now.Before(previous.expiresAt)) {
 		previous.lastSeenAt = now
 		observationCache.entries[cacheKey] = previous
 		observationCache.Unlock()
@@ -1374,7 +1378,22 @@ type resolvedProcessMetadata struct {
 	projectCandidates []string
 }
 
+type probeTarget struct {
+	ID        string `json:"-"`
+	Started   string `json:"started"`
+	LogicalID string `json:"logicalId"`
+}
+
+func (target *probeTarget) matches(id, logicalID string, process ProcessRecord) bool {
+	return target != nil && target.ID == id && target.LogicalID == logicalID &&
+		target.Started != "" && target.Started == valueOrEmpty(process.Started)
+}
+
 func scanServices() (ScanDocument, error) {
+	return scanServicesWithProbe(nil)
+}
+
+func scanServicesWithProbe(target *probeTarget) (ScanDocument, error) {
 	listeners, err := discoverListeners()
 	if err != nil {
 		return ScanDocument{}, err
@@ -1454,9 +1473,11 @@ func scanServices() (ScanDocument, error) {
 				}
 			}
 			activeCacheKeys[index] = listenerCacheKey(listener, process, management)
+			id := stableServiceID(listener)
+			logicalID := stableLogicalID(listener, process, project, application, management)
 			services[index] = ServiceRecord{
-				ID:                 stableServiceID(listener),
-				LogicalID:          stableLogicalID(listener, process, project, application, management),
+				ID:                 id,
+				LogicalID:          logicalID,
 				Listener:           ListenerRecord{Address: listener.Address, Port: listener.Port, BindScope: listener.BindScope},
 				Process:            process,
 				Project:            project,
@@ -1465,7 +1486,7 @@ func scanServices() (ScanDocument, error) {
 				ProjectCandidates:  projectCandidates,
 				HostProcessProject: hostProcessProject,
 				Management:         management,
-				Observation:        observeCached(listener, process, management),
+				Observation:        observeWithPolicy(listener, process, management, target.matches(id, logicalID, process)),
 				Relevance:          classifyRelevance(process, project, management),
 				Staleness:          StalenessRecord{Reasons: []string{}},
 			}

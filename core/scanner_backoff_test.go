@@ -568,3 +568,40 @@ func TestPruneObservationCacheRemovesDepartedSettledListeners(t *testing.T) {
 		t.Fatal("stale non-settled entry past grace window was retained")
 	}
 }
+
+func TestReprobeRefreshesOnlyMatchingInstance(t *testing.T) {
+	resetProbeCache(t)
+	var hits atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		if hits.Add(1) == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, "{}")
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<title>Ready</title>")
+	}))
+	defer server.Close()
+	listener := discoveredListener{PID: 1234, Address: "127.0.0.1", Port: server.Listener.Addr().(*net.TCPAddr).Port}
+	process := ProcessRecord{Started: pointer("first")}
+	management := ManagementRecord{Source: "unmanaged"}
+	if observeCached(listener, process, management).Role != "service" {
+		t.Fatal("expected initial JSON")
+	}
+	for _, target := range []*probeTarget{nil, {ID: "other", LogicalID: "logical", Started: "first"}, {ID: "id", LogicalID: "other", Started: "first"}, {ID: "id", LogicalID: "logical", Started: "second"}} {
+		if observeWithPolicy(listener, process, management, target.matches("id", "logical", process)).Role != "service" || hits.Load() != 1 {
+			t.Fatal("reprobed a different service")
+		}
+	}
+	target := probeTarget{ID: "id", LogicalID: "logical", Started: "first"}
+	if observeWithPolicy(listener, process, management, target.matches("id", "logical", process)).Role != "page" || hits.Load() != 2 {
+		t.Fatal("manual probe did not refresh role")
+	}
+	if observeCached(listener, process, management).Role != "page" || hits.Load() != 2 {
+		t.Fatal("refreshed role was not cached")
+	}
+}

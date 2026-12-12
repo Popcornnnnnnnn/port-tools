@@ -17,6 +17,7 @@ PATCH  /v1/services/{logicalID}/preferences
 GET    /v1/routes
 PUT    /v1/routes/{alias}
 DELETE /v1/routes/{alias}
+POST   /v1/services/{id}/reprobe
 POST   /v1/services/{id}/stop-plan
 POST   /v1/services/{id}/graceful-stop
 POST   /v1/services/{id}/force-stop-plan
@@ -31,14 +32,22 @@ The route proxy binds to `127.0.0.1` and `::1` only. The initial unprivileged
 public form is `http://<alias>.localhost:17890`; it does not edit `/etc/hosts`,
 install a certificate, request `sudo`, or expose a public listener.
 
-Safe stop is a two-step operation. The first request returns an identity-bound,
-single-use plan token and the exact process/listener scope. The second request
-revalidates that scope, sends only `SIGTERM`, and succeeds only after every
-planned listener has been released. Docker, shared runtimes, other-user
-processes, and services without unambiguous Git ownership are refused. A force
-plan is available only when SIGTERM was sent and the exact listener remains.
-It uses a new single-use token, expires after 30 seconds, revalidates the full
-identity again, and sends SIGKILL from descendants to the root process.
+Re-probe takes the current service's `logicalId` and process `started` timestamp.
+It bypasses the observation cache only for that matching instance and returns
+the updated service. Other listeners keep their normal probe schedule.
+
+Safe stop is a two-step, two-tier operation. The first request returns an
+identity-bound, single-use plan token and the exact process/listener scope.
+Git-project listeners (`scope: "project"`) and current-user standalone CLI/web
+servers (`scope: "standalone"`, surfaced with an explicit verification warning)
+are eligible. Docker ports (with a suggested `docker stop <container>` command),
+macOS system services, desktop `.app` bundles, shared runtimes, ambiguous Git matches, and other-user
+processes are refused. The second request revalidates that scope, sends only
+`SIGTERM`, and succeeds only after every planned listener has been released. A
+force plan is available only when `SIGTERM` was sent to an unmanaged process and
+the reviewed tree and listener set remain unchanged. It uses a new single-use token, expires after 30
+seconds, revalidates the full identity again, and sends `SIGKILL` from
+descendants to the root process.
 
 `routes.json` is atomically migrated from schema 1 to schema 2. The separate
 `inventory.json` preserves logical-service history, names, pin/ignore, and

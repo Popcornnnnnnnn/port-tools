@@ -29,7 +29,7 @@ if [ -z "$go_binary" ] || [ ! -x "$go_binary" ]; then
     exit 2
 fi
 
-rm -rf "$build_root"
+rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 mkdir -p "$app/Contents/Library/LaunchDaemons"
 
@@ -68,7 +68,7 @@ xcrun swiftc \
 
 cp "$script_root/Info.plist" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "202612120728" "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "202612120808" "$app/Contents/Info.plist"
 cp "$script_root/Resources/PortTools.icns" "$app/Contents/Resources/PortTools.icns"
 cp -R "$repository_root/native/Localization/zh-Hans.lproj" "$app/Contents/Resources/"
 cp "$repository_root/native/PortlessHelper.plist" "$app/Contents/Library/LaunchDaemons/PortlessHelper.plist"
