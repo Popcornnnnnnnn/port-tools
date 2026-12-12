@@ -4,7 +4,7 @@
   <p><strong>Turn localhost ports into projects, apps, and service types.</strong></p>
   <p>A local-first macOS menu-bar control plane for the development services already running on your Mac.</p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">Download v1.0.6</a></p>
+  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">Download v1.0.7</a></p>
   <p>macOS 14+ · Native SwiftUI · Self-contained Go core · Local only</p>
 </div>
 
@@ -126,7 +126,7 @@ The current release is deliberately local and conservative:
 - [Packaging requirements](docs/packaging-requirements.md)
 - [Release and notarization](docs/releasing.md)
 
-Port Tools 1.0.6 is released. Remaining acceptance and maintenance are tracked in [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues).
+Port Tools 1.0.7 is released. Remaining acceptance and maintenance are tracked in [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues).
 
 
 <!-- workspace-maintenance:start -->
