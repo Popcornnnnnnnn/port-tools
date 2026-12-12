@@ -145,7 +145,10 @@ def verify_safe_stop(socket_path: Path) -> dict:
             except OSError:
                 time.sleep(0.05)
         services = json.loads(run([CORE, "request", "--socket", socket_path, "--path", "/v1/services"]).stdout)
-        service = next(item for item in services["services"] if item["listener"]["port"] == port)
+        service = next(
+            item for item in services["services"]
+            if item["listener"]["port"] == port and item["process"]["pid"] == fixture.pid
+        )
         plan = json.loads(run([
             CORE,
             "request",
@@ -171,14 +174,18 @@ def verify_safe_stop(socket_path: Path) -> dict:
             "--body",
             request_body,
         ]).stdout)
+        after = json.loads(run([CORE, "request", "--socket", socket_path, "--path", "/v1/services"]).stdout)
+        absent = all(item["id"] != service["id"] for item in after["services"])
         fixture.wait(timeout=5)
         return {
             "passed": (
                 result.get("success") is True
                 and result.get("listenersReleased") is True
                 and result.get("forceStopPerformed") is False
+                and absent
             ),
             "planTokenIssued": True,
+            "absentOnFirstRefresh": absent,
             "signalSent": result.get("signalSent"),
             "listenersReleased": result.get("listenersReleased"),
             "forceStopPerformed": result.get("forceStopPerformed"),

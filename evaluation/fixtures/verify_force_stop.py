@@ -75,7 +75,10 @@ def main() -> None:
             service = None
             while time.monotonic() < deadline and service is None:
                 scan = json.loads(core_request(socket_path, "GET", "/v1/services").stdout)
-                service = next((item for item in scan["services"] if item["listener"]["port"] == port), None)
+                service = next((
+                    item for item in scan["services"]
+                    if item["listener"]["port"] == port and item["process"]["pid"] == server.pid
+                ), None)
                 if service is None:
                     time.sleep(0.1)
             if service is None:
@@ -95,6 +98,7 @@ def main() -> None:
                 socket_path, "POST", service_path + "/force-stop",
                 {"planToken": force_plan["planToken"]},
             ).stdout)
+            after = json.loads(core_request(socket_path, "GET", "/v1/services").stdout)
             server.wait(timeout=3)
             wait_for_port(port, False)
             reuse = core_request(
@@ -106,6 +110,7 @@ def main() -> None:
                 "secondPlanRequired": force_plan.get("requiresSecondConfirmation") is True,
                 "forceKilled": force.get("success") is True and force.get("forceStopPerformed") is True,
                 "listenerReleased": force.get("listenersReleased") is True,
+                "absentOnFirstRefresh": all(item["id"] != service["id"] for item in after["services"]),
                 "tokenSingleUse": reuse.returncode != 0,
             }
             passed = all(results.values())

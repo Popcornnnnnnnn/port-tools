@@ -303,6 +303,7 @@ func (server *coreServer) apiHandler() http.Handler {
 			writeError(response, http.StatusConflict, err)
 			return
 		}
+		server.invalidateScan()
 		writeJSON(response, http.StatusOK, result)
 	})
 	mux.HandleFunc("POST /v1/services/{id}/force-stop-plan", func(response http.ResponseWriter, request *http.Request) {
@@ -333,6 +334,7 @@ func (server *coreServer) apiHandler() http.Handler {
 			writeError(response, http.StatusConflict, err)
 			return
 		}
+		server.invalidateScan()
 		writeJSON(response, http.StatusOK, result)
 	})
 	return mux

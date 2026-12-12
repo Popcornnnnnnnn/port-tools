@@ -2119,7 +2119,8 @@ private final class InventoryDerivation {
     private var cached = Value()
 
     func value(document: ScanDocument?, pinnedProjects: Set<String>) -> Value {
-        let next = "\(document?.generatedAt ?? "-")|\(pinnedProjects.sorted().joined(separator: ","))"
+        // A confirmed stop can shrink the current snapshot before the next scan arrives.
+        let next = "\(document?.generatedAt ?? "-")|\(document?.services.count ?? 0)|\(pinnedProjects.sorted().joined(separator: ","))"
         if next == signature { return cached }
 
         var result = Value()

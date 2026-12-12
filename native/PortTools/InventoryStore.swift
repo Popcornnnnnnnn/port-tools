@@ -9,6 +9,7 @@ final class InventoryStore: ObservableObject {
 
     private let provider: InventoryProviding = BundledGoInventoryProvider()
     private var lastLoggedListenerCount: Int?
+    private var refreshPendingAfterStop = false
 
     func refresh(silent: Bool = false) {
         guard !isRefreshing else { return }
@@ -17,6 +18,13 @@ final class InventoryStore: ObservableObject {
         DispatchQueue.global(qos: silent ? .utility : .userInitiated).async {
             let result = Result { try provider.scan() }
             DispatchQueue.main.async {
+                if self.refreshPendingAfterStop {
+                    // This scan began before Stop completed. Never publish its stale result.
+                    self.refreshPendingAfterStop = false
+                    self.isRefreshing = false
+                    self.refresh()
+                    return
+                }
                 switch result {
                 case .success(let document):
                     self.document = document
@@ -65,6 +73,21 @@ final class InventoryStore: ObservableObject {
         }
     }
 
+    private func refreshAfterStop(_ service: ServiceRecord, released: Bool) {
+        if released, let document {
+            // Remove only the confirmed instance. A replacement may already own the port.
+            let remaining = document.services.filter {
+                $0.id != service.id || $0.process.started != service.process.started
+            }
+            self.document = ScanDocument(generatedAt: document.generatedAt, services: remaining)
+        }
+        if isRefreshing {
+            refreshPendingAfterStop = true
+        } else {
+            refresh()
+        }
+    }
+
     func gracefulStop(
         _ service: ServiceRecord,
         planToken: String,
@@ -74,8 +97,10 @@ final class InventoryStore: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try provider.gracefulStop(service, planToken: planToken) }
             DispatchQueue.main.async {
+                if case .success(let stop) = result {
+                    self.refreshAfterStop(service, released: stop.success && stop.listenersReleased)
+                }
                 completion(result)
-                if case .success = result { self.refresh() }
             }
         }
     }
@@ -116,8 +141,10 @@ final class InventoryStore: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try provider.forceStop(service, planToken: planToken) }
             DispatchQueue.main.async {
+                if case .success(let stop) = result {
+                    self.refreshAfterStop(service, released: stop.success && stop.listenersReleased)
+                }
                 completion(result)
-                if case .success = result { self.refresh() }
             }
         }
     }
