@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -1696,6 +1697,15 @@ func TestBuildStopPlanTwoTierPolicy(t *testing.T) {
 }
 
 func TestStandaloneServiceStopPlanAndGracefulStop(t *testing.T) {
+	// serveCore keeps a proxy listener open throughout stop verification. On a
+	// clean runner the fixture may otherwise be the last listener, and empty
+	// lsof output cannot be distinguished from a failed inventory scan.
+	proxy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Close() })
+
 	standaloneDir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1754,17 +1764,32 @@ func TestStandaloneServiceStopPlanAndGracefulStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plan.Decision != "eligible" || plan.Scope != "standalone" || len(plan.Warnings) == 0 || plan.PlanToken == "" {
-		t.Fatalf("unexpected standalone stop plan: %#v", plan)
+		t.Fatalf("unexpected standalone plan: decision=%s scope=%s reasons=%v", plan.Decision, plan.Scope, plan.Reasons)
 	}
 	result, err := manager.gracefulStop(target.ID, plan.PlanToken, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !result.Success || !result.SignalSent || !result.ListenersReleased {
-		t.Fatalf("standalone gracefulStop failed: %#v", result)
+		t.Fatalf("standalone stop: decision=%s signalSent=%t remaining=%v reasons=%v",
+			result.Decision, result.SignalSent, result.RemainingListeners, result.Reasons)
 	}
-	if waitErr := helperCmd.Wait(); waitErr == nil {
-		t.Log("helper exited cleanly")
+	listeners, err := discoverListeners()
+	if err != nil {
+		t.Fatalf("post-stop listener inventory unavailable: %v", err)
+	}
+	proxyVisible := false
+	for _, listener := range listeners {
+		if listener.PID == os.Getpid() && listener.Port == proxy.Addr().(*net.TCPAddr).Port {
+			proxyVisible = true
+		}
+	}
+	if !proxyVisible {
+		t.Fatal("the unrelated proxy listener must survive the stop")
+	}
+	waitErr := helperCmd.Wait()
+	if helperCmd.ProcessState == nil || helperCmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+		t.Fatalf("expected fixture to exit on SIGTERM, got %v", waitErr)
 	}
 }
 
