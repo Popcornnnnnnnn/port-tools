@@ -27,13 +27,12 @@
       'hero.ctaRepo': 'GitHub',
       'common.copy': 'Copy',
       'common.copied': 'Copied',
-      'common.copyFailed': 'Copy failed',
       'trust.t1Title': 'SwiftUI + Bundled Go Core',
       'trust.t1Sub': 'Private Unix socket · Zero runtime deps',
       'trust.t2Title': 'Stable *.localhost Routes',
       'trust.t2Sub': ':17890 default · Optional :80 helper',
       'trust.t3Title': 'Revalidated Safe Stop',
-      'trust.t3Sub': 'Refuses Docker & unattributed targets',
+      'trust.t3Sub': 'Refuses Docker & ambiguous targets',
       'trust.t4Title': 'Local-Only · MIT',
       'trust.t4Sub': 'No accounts, telemetry, or /etc/hosts edits',
       'stage.aria': 'Port Tools real macOS app screenshots',
@@ -55,13 +54,14 @@
       'wb.helperOn': 'Port-free addresses are active.',
       'wb.helperOff': 'Port-free addresses are off. Addresses use :17890.',
       'wb.helperBtnOn': 'Helper :80 ON',
-      'wb.helperBtnOff': 'Fallback :17890',
-      'wb.searchLabel': 'Filter project services',
-      'wb.searchPlaceholder': 'Filter projects, branches, or ports…',
-      'wb.otherWeb': 'Other Web endpoints',
+      'wb.helperBtnOff': 'Helper :80 OFF',
+      'wb.helperToggle': 'Port-free helper on port 80',
+      'wb.searchLabel': 'Filter services and listeners',
+      'wb.searchPlaceholder': 'Filter projects, services, or ports…',
+      'wb.otherWeb': 'Other Web endpoints (read-only)',
       'wb.otherWeb1': 'Vite HMR status socket (loopback)',
       'wb.otherWeb2': 'Preview docs health endpoint (HTTP 404)',
-      'wb.otherListeners': 'Other listeners',
+      'wb.otherListeners': 'Other listeners (read-only)',
       'wb.otherLis1': 'redis-server (non-HTTP TCP)',
       'wb.otherLis2': 'postgres (non-HTTP TCP)',
       'wb.otherLis3': 'mDNSResponder (system)',
@@ -70,10 +70,13 @@
       'wb.empty': 'No services match that filter.',
       'wb.inspect': 'Inspect',
       'wb.inspectAria': 'Inspect {name}',
-      'wb.selected': 'Selected',
-      'wb.selectedAria': 'Selected — View evidence for {name}',
-      'wb.stop': 'Stop',
-      'wb.stopAria': 'Stop {name}',
+      'wb.selected': 'View inspector',
+      'wb.selectedAria': 'View inspector for {name}',
+      'wb.forceDemo': 'Force Stop demo',
+      'wb.stop': 'Review stop',
+      'wb.stopAria': 'Review stop for {name}',
+      'wb.stopPolicy': 'View stop policy',
+      'wb.stopPolicyAria': 'View stop policy for {name}',
       'wb.restart': 'Restart',
       'wb.restartAria': 'Restart {name}',
       'wb.rename': 'Edit alias',
@@ -85,7 +88,7 @@
       'wb.supportToggle': '1 supporting',
       'wb.supportAria': '1 supporting — Toggle supporting service details for {name}',
       'wb.supportDetail': 'Supporting API · 127.0.0.1:3001 · HTTP 200 application/json (kept separate from openable Web pages)',
-      'wb.shieldDockerSr': 'Docker container, stop refused',
+      'wb.protectedDocker': 'Docker · Protected',
       'wb.shieldStoppedSr': 'Stopped',
       'wb.stoppedLabel': 'Stopped · listener released',
       'wb.aliasError': 'Use 1–39 lowercase letters, digits, or hyphens (start and end with a letter or digit).',
@@ -96,7 +99,6 @@
       'ins.kickerRefused': 'STOP REFUSED',
       'ins.badgeRunning': 'Verified Web Page',
       'ins.badgeStopped': 'Stopped',
-      'ins.badgeDocker': 'Docker · Refusal Demo',
       'ins.badgeIgnoresSigterm': 'Ignores SIGTERM Demo',
       'ins.pid': 'PID & Ancestry',
       'ins.repo': 'Git Repository',
@@ -111,14 +113,13 @@
       'ins.policyForce': 'Eligible (ignores SIGTERM → demos 3s SIGKILL)',
       'ins.policyDocker': 'Refused (Docker published port)',
       'ins.copyRoute': 'Copy address',
-      'ins.copyOrig': 'Copy original',
-      'ins.reviewStop': 'Review Safe Stop…',
+      'ins.copyOrig': 'Copy original address',
       'ins.restartBtn': 'Restart service',
       'ins.stopTitle': 'Stop this service?',
-      'ins.stopSub': 'Simulated Safe Stop — Port Tools revalidates this exact process tree before sending SIGTERM.',
-      'ins.planToken': 'Plan token',
-      'ins.pidOrder': 'PID order',
-      'ins.verifyPort': 'Verify released',
+      'ins.stopSub': 'This demo checks the service and its related processes again before simulating a stop request (SIGTERM).',
+      'ins.planToken': 'Stop plan ID',
+      'ins.pidOrder': 'Process IDs (PID) in stop order',
+      'ins.verifyPort': 'Then check that the port is free',
       'ins.confirmStop': 'Stop service',
       'ins.stopping': 'Revalidating and stopping…',
       'ins.stopLog1': '1. Revalidated PID {pid} start time and command line.',
@@ -126,17 +127,28 @@
       'ins.stopLog3': '3. Verified listener 127.0.0.1:{port} released.',
       'ins.stopLogFail': '3. Listener 127.0.0.1:{port} still bound after grace window (process ignored SIGTERM).',
       'ins.forceTitle': 'Force stop this service?',
-      'ins.forceSub': 'SIGKILL cannot be handled or postponed by the app. Port Tools will revalidate every PID and listener again.',
+      'ins.forceSub': 'A force stop (SIGKILL) ends the listed processes immediately. The demo checks each process and port again first.',
       'ins.forceCountdown': 'Force stop available in {n} s…',
       'ins.forceNow': 'Force stop now',
       'ins.forceDone': 'Second single-use plan revalidated PID {pid}, sent SIGKILL, and verified 127.0.0.1:{port} released.',
       'ins.refusedTitle': 'Cannot stop this service safely',
-      'ins.refusedBody': 'Docker, other-user, shared-runtime, and unattributed processes are intentionally refused. Manage this container through Docker Desktop or docker compose.',
+      'ins.refusedBody': 'Docker owns this published port. To free it, find the service in Docker Desktop and select Stop, or run docker compose stop <service> from its Compose project directory.',
       'ins.back': 'Back to evidence',
-      'ins.backToList': 'Services',
+      'ins.backToList': 'Back to services',
       'ins.emptyTitle': 'No matching services',
       'ins.emptyBody': 'Clear or adjust your filter in the service list to inspect ownership evidence or test Safe Stop.',
-      'ins.clearFilter': 'Clear filter',
+      'wb.clearSearch': 'Clear search',
+      'wb.searchCount': 'Projects: {projects} · Other Web: {web} · Other listeners: {listeners}',
+      'ins.secondaryTitle': 'Matching endpoints and listeners',
+      'ins.secondaryBody': 'Choose a matching endpoint or listener in the service list to see its details.',
+      'ins.secondaryWeb': 'This endpoint does not serve a verified Web page. It is listed for reference without an alias or stop actions.',
+      'ins.secondaryTcp': 'This TCP listener does not serve HTTP. It is listed for reference without an alias or stop actions.',
+      'ins.secondarySystem': 'This listener belongs to a system service. It is listed for reference without an alias or stop actions.',
+      'ins.open': 'Simulate opening',
+      'ins.openHint': 'See which local address the app would open in your browser.',
+      'ins.openPreview': 'In the app, Open would launch {url}. This address is simulated.',
+      'msg.safeStopCanceled': 'Safe stop canceled',
+      'msg.forceStopCanceled': 'Force stop canceled',
       'cmp.heading': 'Pain & Solution, in the Same Place',
       'cmp.sub': 'Port Tools does not replace the CLI and OS utilities developers already rely on. It connects the missing project context between them.',
       'cmp.p1Tag': 'OWNERSHIP',
@@ -188,7 +200,7 @@
       'arch.c2Body': 'Optional SMAppService LaunchDaemon binds only 127.0.0.1:80 and [::1]:80 and forwards solely to 127.0.0.1:17890, falling back cleanly if busy or unapproved.',
       'arch.c3Tag': 'SAFE STOP',
       'arch.c3Title': 'Single-Use Plan & Refusal Policy',
-      'arch.c3Body': 'Docker, other-user, shared-runtime, and unattributed listeners are refused. Only unmanaged owned services ignoring SIGTERM can trigger the 3-second red SIGKILL sheet.',
+      'arch.c3Body': 'Review the command and PID for standalone services. Ambiguous project matches are blocked. Force stop requires the same process tree and listeners after SIGTERM.',
       'arch.c4Tag': 'V1.0.6 FOOTPRINT',
       'arch.c4Title': 'Quiet Idle Scanning',
       'arch.c4Body': 'Stops re-probing already-classified live listeners, backs off HTTP 501 responses, batches process inspection, and runs background refreshes on a 5-minute cadence.',
@@ -270,7 +282,6 @@
       'hero.ctaRepo': 'GitHub 仓库',
       'common.copy': '复制',
       'common.copied': '已复制',
-      'common.copyFailed': '复制失败',
       'trust.t1Title': '原生 SwiftUI + 内置 Go 核心',
       'trust.t1Sub': '私有 Unix socket · 运行时零外部依赖',
       'trust.t2Title': '稳定 *.localhost 路由',
@@ -297,14 +308,15 @@
       'wb.reset': '重置演示',
       'wb.helperOn': '免端口 Helper 已启用（访问地址无需端口号）。',
       'wb.helperOff': '免端口 Helper 未启用，当前使用默认 :17890 回退端口。',
-      'wb.helperBtnOn': '免端口 Helper :80',
-      'wb.helperBtnOff': '回退端口 :17890',
-      'wb.searchLabel': '筛选项目服务',
-      'wb.searchPlaceholder': '筛选项目、分支或端口…',
-      'wb.otherWeb': '其他 Web 端点',
+      'wb.helperBtnOn': 'Helper :80 已开启',
+      'wb.helperBtnOff': 'Helper :80 已关闭',
+      'wb.helperToggle': '80 端口免端口 Helper',
+      'wb.searchLabel': '筛选服务与监听端口',
+      'wb.searchPlaceholder': '筛选项目、服务或端口…',
+      'wb.otherWeb': '其他 Web 端点（只读）',
       'wb.otherWeb1': 'Vite HMR 状态 socket（本机回环）',
       'wb.otherWeb2': '预览文档健康检查端点（HTTP 404）',
-      'wb.otherListeners': '其他监听端口',
+      'wb.otherListeners': '其他监听端口（只读）',
       'wb.otherLis1': 'redis-server（非 HTTP TCP）',
       'wb.otherLis2': 'postgres（非 HTTP TCP）',
       'wb.otherLis3': 'mDNSResponder（系统服务）',
@@ -313,10 +325,13 @@
       'wb.empty': '没有匹配当前筛选条件的服务。',
       'wb.inspect': '查看详情',
       'wb.inspectAria': '查看详情：{name}',
-      'wb.selected': '已选中',
-      'wb.selectedAria': '已选中 — 查看 {name} 证据详情',
-      'wb.stop': '停止',
-      'wb.stopAria': '停止：{name}',
+      'wb.selected': '查看详情',
+      'wb.selectedAria': '查看 {name} 的详情',
+      'wb.forceDemo': '强制停止演示',
+      'wb.stop': '检查停止计划',
+      'wb.stopAria': '检查停止计划：{name}',
+      'wb.stopPolicy': '查看停止策略',
+      'wb.stopPolicyAria': '查看停止策略：{name}',
       'wb.restart': '重启',
       'wb.restartAria': '重启：{name}',
       'wb.rename': '修改别名',
@@ -328,7 +343,7 @@
       'wb.supportToggle': '1 个辅助服务',
       'wb.supportAria': '1 个辅助服务 — 切换 {name} 的辅助服务详情',
       'wb.supportDetail': '辅助服务 · 127.0.0.1:3001 · HTTP 200 application/json（与可打开 Web 页面分层展示）',
-      'wb.shieldDockerSr': 'Docker 容器，禁止停止',
+      'wb.protectedDocker': 'Docker · 受保护',
       'wb.shieldStoppedSr': '已停止',
       'wb.stoppedLabel': '已停止 · 监听端口已释放',
       'wb.aliasError': '请使用 1–39 位小写字母、数字或连字符（首尾须为字母或数字）。',
@@ -339,7 +354,6 @@
       'ins.kickerRefused': '拒绝停止',
       'ins.badgeRunning': '已验证 Web 页面',
       'ins.badgeStopped': '已停止',
-      'ins.badgeDocker': 'Docker · 拒绝策略演示',
       'ins.badgeIgnoresSigterm': '忽略 SIGTERM 演示',
       'ins.pid': 'PID 与进程树',
       'ins.repo': 'Git 仓库',
@@ -355,13 +369,12 @@
       'ins.policyDocker': '拒绝停止（Docker 映射端口）',
       'ins.copyRoute': '复制地址',
       'ins.copyOrig': '复制原始地址',
-      'ins.reviewStop': '检查安全停止…',
       'ins.restartBtn': '重新启动演示服务',
       'ins.stopTitle': '停止此服务？',
-      'ins.stopSub': '模拟安全停止 — 发送 SIGTERM 前，Port Tools 会再次核对这个进程树。',
-      'ins.planToken': '计划令牌',
-      'ins.pidOrder': 'PID 顺序',
-      'ins.verifyPort': '释放校验',
+      'ins.stopSub': '演示会先重新核对服务及其关联进程，再模拟发送停止请求（SIGTERM）。',
+      'ins.planToken': '停止计划编号',
+      'ins.pidOrder': '进程编号（PID）及停止顺序',
+      'ins.verifyPort': '停止后检查端口是否已释放',
       'ins.confirmStop': '停止服务',
       'ins.stopping': '正在重新验证并停止…',
       'ins.stopLog1': '1. 已复核 PID {pid} 启动时间与命令行。',
@@ -369,17 +382,28 @@
       'ins.stopLog3': '3. 已确认 127.0.0.1:{port} 监听端口释放。',
       'ins.stopLogFail': '3. 等待后 127.0.0.1:{port} 仍在监听（目标进程忽略了 SIGTERM）。',
       'ins.forceTitle': '强制停止此服务？',
-      'ins.forceSub': '应用无法捕获或延迟 SIGKILL。Port Tools 将再次核对每个 PID 与监听端口。',
+      'ins.forceSub': '强制停止（SIGKILL）会立即结束列出的进程。演示会先逐一核对进程与端口。',
       'ins.forceCountdown': '{n} 秒后可强制停止…',
       'ins.forceNow': '立即强制停止',
       'ins.forceDone': '二次复核计划已核对 PID {pid} 并发送 SIGKILL，127.0.0.1:{port} 端口已确认释放。',
       'ins.refusedTitle': '无法安全停止此服务',
-      'ins.refusedBody': 'Docker、其他用户进程、共享 runtime 以及无法确认归属的目标会被直接拒绝。请通过 Docker Desktop 或 docker compose 管理容器。',
+      'ins.refusedBody': '此映射端口由 Docker 管理。要释放端口，请在 Docker Desktop 中找到服务并选择停止，或在 Compose 项目目录运行 docker compose stop <service>。',
       'ins.back': '返回证据详情',
-      'ins.backToList': '服务列表',
+      'ins.backToList': '返回服务列表',
       'ins.emptyTitle': '没有匹配的服务',
       'ins.emptyBody': '清除或调整筛选关键词，即可继续查看归属证据或演示安全停止。',
-      'ins.clearFilter': '清除筛选',
+      'wb.clearSearch': '清空搜索',
+      'wb.searchCount': '搜索结果：{projects} 个项目 · {web} 个其他 Web 端点 · {listeners} 个其他监听端口',
+      'ins.secondaryTitle': '匹配的端点与监听端口',
+      'ins.secondaryBody': '在服务列表中选择匹配的端点或监听端口，即可查看详情。',
+      'ins.secondaryWeb': '此端点未提供已验证的 Web 页面。此处仅供查看，不提供别名或停止操作。',
+      'ins.secondaryTcp': '此 TCP 监听端口不提供 HTTP 服务。此处仅供查看，不提供别名或停止操作。',
+      'ins.secondarySystem': '此监听端口属于系统服务。此处仅供查看，不提供别名或停止操作。',
+      'ins.open': '模拟打开地址',
+      'ins.openHint': '查看应用会在浏览器中打开哪个本地地址。',
+      'ins.openPreview': '在应用中，「打开」会在浏览器中访问 {url}。这是模拟地址。',
+      'msg.safeStopCanceled': '已取消安全停止',
+      'msg.forceStopCanceled': '已取消强制停止',
       'cmp.heading': '痛点和解决方式，放在一起',
       'cmp.sub': 'Port Tools 不打算替代开发者已经信任的工具，而是补齐它们之间缺少的项目上下文。',
       'cmp.p1Tag': '归属识别',
@@ -431,7 +455,7 @@
       'arch.c2Body': '可选 SMAppService LaunchDaemon 仅绑定 127.0.0.1:80 与 [::1]:80 并只转发至 127.0.0.1:17890；未批准或端口被占用时自动退回 :17890。',
       'arch.c3Tag': '安全停止',
       'arch.c3Title': '一次性计划与拒绝策略',
-      'arch.c3Body': 'Docker、其他用户、共享 runtime 与归属不明进程一律拒绝；只有明确归属的未托管服务忽略 SIGTERM 时，才会进入 3 秒红色 SIGKILL 确认页。',
+      'arch.c3Body': '停止独立服务前可核对命令和 PID。匹配多个项目时会拒绝停止。发送 SIGTERM 后，只有进程树和监听端口均未改变，才能确认强制停止。',
       'arch.c4Tag': 'V1.0.6 性能优化',
       'arch.c4Title': '低开销后台扫描',
       'arch.c4Body': '停止对已分类活动监听端口周期性重复 HTTP 探测，对 HTTP 501 进行退避，批量检查进程并将后台刷新节奏降至 5 分钟。',
@@ -585,6 +609,8 @@
     lang: document.documentElement.lang === 'zh-Hans' ? 'zh-Hans' : 'en',
     helperEnabled: true,
     query: '',
+    expandedGroups: {},
+    renameInInspector: false,
     selectedId: 'phone3d',
     inspectorMode: 'inspect',
     editingId: null,
@@ -603,6 +629,7 @@
   };
 
   var copyResetTimers = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var copyFallbackBox;
 
   function cloneServices() {
     return INITIAL_SERVICES.map(function (s) {
@@ -706,7 +733,7 @@
       var insRoot = btn.closest('#wb-inspector');
       var act = typeof btn.getAttribute === 'function' ? btn.getAttribute('data-action') : null;
       if (insRoot && act) {
-        selector = '#wb-inspector [data-action="' + act + '"]';
+        selector = '#wb-inspector[data-service="' + state.selectedId + '"] [data-action="' + act + '"]';
         fallback = '#wb-inspector-heading';
       } else {
         var rowCard = btn.closest('[data-svc-id]');
@@ -723,7 +750,7 @@
   }
 
   function hideCopyFallback(restoreFocus) {
-    var box = document.getElementById('copy-fallback');
+    var box = copyFallbackBox;
     var opener = state.copyFallbackOpener;
     state.copyFallbackText = null;
     state.copyFallbackOpener = null;
@@ -731,6 +758,7 @@
       box.hidden = true;
       box.removeAttribute('aria-labelledby');
       box.replaceChildren();
+      if (box.parentElement !== document.body) document.body.appendChild(box);
     }
     if (!restoreFocus) return;
     var target = null;
@@ -754,12 +782,13 @@
   }
 
   function showCopyFallback(text, openerBtn, preserveFocus) {
-    var box = document.getElementById('copy-fallback');
+    var box = copyFallbackBox;
     if (!box) return;
     state.copyFallbackText = text;
     if (openerBtn !== undefined && openerBtn !== null) {
       state.copyFallbackOpener = describeCopyOpener(openerBtn);
     }
+    if (!placeCopyFallback()) return;
 
     if (preserveFocus && !box.hidden) {
       var existingTitle = document.getElementById('copy-fallback-title');
@@ -780,11 +809,11 @@
     titleSpan.id = 'copy-fallback-title';
     box.appendChild(titleSpan);
 
-    var inp = createEl('textarea', 'copy-fallback-input');
+    var lines = String(text).split('\n').length;
+    var inp = createEl(lines > 1 ? 'textarea' : 'input', 'copy-fallback-input');
     inp.readOnly = true;
     inp.value = text;
-    var lines = String(text).split('\n').length;
-    inp.rows = Math.min(6, Math.max(2, lines));
+    if (lines > 1) inp.rows = Math.min(6, lines);
     inp.setAttribute('aria-label', t('msg.copyFallbackInputAria'));
     inp.addEventListener('focus', function () {
       inp.select();
@@ -804,6 +833,22 @@
       inp.focus();
       inp.select();
     }
+  }
+
+  function placeCopyFallback() {
+    var opener = state.copyFallbackOpener;
+    var target = opener && (opener.el.isConnected ? opener.el : (opener.selector && document.querySelector(opener.selector)));
+    if (!target) {
+      hideCopyFallback(false);
+      return false;
+    }
+    var block = target.closest('.evidence-row, .primary-inspector-actions, .svc-route-row');
+    if (block) {
+      if (block.nextElementSibling !== copyFallbackBox) block.after(copyFallbackBox);
+    } else if (copyFallbackBox.parentElement !== document.body) {
+      document.body.appendChild(copyFallbackBox);
+    }
+    return true;
   }
 
   function legacyExecCopy(text) {
@@ -845,8 +890,7 @@
         onCopied();
         return;
       }
-      btn.textContent = t('common.copyFailed');
-      restoreButtonLabel(btn, prev);
+      btn.textContent = prev;
       announce(t('msg.clipboardUnavailable'));
       showCopyFallback(text, btn, false);
     }
@@ -892,8 +936,25 @@
     if (state.inspectorMode === 'stopping') return;
     var restore = state.stopOpenerSelector;
     var svc = selectedService();
+    var mode = state.inspectorMode;
     cancelStopFlow();
     renderWorkbench(restore || (svc ? '[data-svc-id="' + svc.id + '"] [data-action="select"]' : null));
+    if (mode === 'confirm-stop' || mode === 'force-stop') {
+      var message = t(mode === 'force-stop' ? 'msg.forceStopCanceled' : 'msg.safeStopCanceled');
+      announce(message);
+      var notice = createEl('p', 'inspector-notice', message);
+      notice.setAttribute('aria-hidden', 'true');
+      var row = document.activeElement.closest('.svc-card');
+      var anchor = row ? row.querySelector('.svc-head') : document.querySelector('#wb-inspector .inspector-head');
+      if (anchor) {
+        anchor.after(notice);
+        var bounds = notice.getBoundingClientRect();
+        if (isStackedWorkbench() && (bounds.top < 80 || bounds.bottom > window.innerHeight)) {
+          notice.scrollIntoView({ behavior: 'instant', block: 'center' });
+        }
+      }
+      window.setTimeout(function () { notice.remove(); }, 3500);
+    }
   }
 
   function focusSelector(selector, opts) {
@@ -1111,7 +1172,9 @@
     var toggleEl = document.getElementById('wb-helper-toggle');
     if (statusEl) statusEl.textContent = t(state.helperEnabled ? 'wb.helperOn' : 'wb.helperOff');
     if (toggleEl) {
-      toggleEl.setAttribute('aria-pressed', state.helperEnabled ? 'true' : 'false');
+      toggleEl.setAttribute('aria-checked', String(state.helperEnabled));
+      toggleEl.setAttribute('aria-label', t('wb.helperToggle'));
+      toggleEl.title = t('wb.helperToggle');
       toggleEl.textContent = t(state.helperEnabled ? 'wb.helperBtnOn' : 'wb.helperBtnOff');
     }
   }
@@ -1123,13 +1186,60 @@
     return el;
   }
 
+  function searchNeedle() {
+    return state.query.trim().toLowerCase();
+  }
+
   function filteredServices() {
-    var q = state.query.trim().toLowerCase();
+    var q = searchNeedle();
     if (!q) return state.services;
     return state.services.filter(function (s) {
       var hay = [s.name, s.repo, s.branch, s.alias, String(s.port), s.manifest].join(' ').toLowerCase();
       return hay.indexOf(q) !== -1;
     });
+  }
+
+  var secondaryGroups = {
+    'wb-toggle-web-other': 'wb-other-web-list',
+    'wb-toggle-listeners': 'wb-other-listeners-list'
+  };
+
+  function selectedSecondary() {
+    var button = document.querySelector('[data-secondary="' + state.selectedId + '"]');
+    if (!button) return null;
+    var english = I18N.en[button.querySelector('[data-i18n]').dataset.i18n];
+    return (button.textContent + ' ' + english).toLowerCase().includes(searchNeedle()) ? button : null;
+  }
+
+  function renderSecondaryGroups() {
+    var needle = searchNeedle();
+    return Object.keys(secondaryGroups).map(function (id) {
+      var button = document.getElementById(id);
+      var list = document.getElementById(secondaryGroups[id]);
+      var count = 0;
+      Array.prototype.forEach.call(list.children, function (item) {
+        var label = item.querySelector('[data-i18n]');
+        var english = I18N.en[label.dataset.i18n] || '';
+        item.hidden = Boolean(needle && !(item.textContent + ' ' + english).toLowerCase().includes(needle));
+        var row = item.firstElementChild;
+        if (row.dataset.secondary === state.selectedId) row.setAttribute('aria-current', 'true');
+        else row.removeAttribute('aria-current');
+        if (!item.hidden) count += 1;
+      });
+      var expanded = needle ? count > 0 : Boolean(state.expandedGroups[id]);
+      button.hidden = Boolean(needle && !count);
+      button.querySelector('.count-badge').textContent = count;
+      button.setAttribute('aria-expanded', String(expanded));
+      list.hidden = !expanded;
+      return count;
+    });
+  }
+
+  function clearSearch() {
+    state.query = '';
+    document.getElementById('wb-search').value = '';
+    reconcileVisibleSelection();
+    renderWorkbench('#wb-search');
   }
 
   function selectedService() {
@@ -1140,7 +1250,7 @@
   function reconcileVisibleSelection() {
     var vis = filteredServices();
     var prevSelected = state.selectedId;
-    if (vis.length && !vis.some(function (s) { return s.id === state.selectedId; })) {
+    if (vis.length && !selectedSecondary() && !vis.some(function (s) { return s.id === state.selectedId; })) {
       state.selectedId = vis[0].id;
     }
     if (state.inspectorMode !== 'inspect' && (!vis.length || !vis.some(function (s) { return s.id === state.stopTargetId; }) || state.stopTargetId !== state.selectedId || prevSelected !== state.selectedId)) {
@@ -1159,17 +1269,13 @@
     return !shell || shell.clientWidth < 860;
   }
 
-  function revealInspectorOnStacked() {
+  function revealInspectorOnStacked(focusId) {
     if (!isStackedWorkbench()) return false;
     var card = document.getElementById('wb-inspector');
-    var heading = document.getElementById('wb-inspector-heading');
     if (card && typeof card.scrollIntoView === 'function') {
-      var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      card.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      card.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
-    if (heading && typeof heading.focus === 'function') {
-      heading.focus({ preventScroll: true });
-    }
+    focusSelector(focusId || '#wb-inspector-heading', { preventScroll: true });
     return true;
   }
 
@@ -1230,15 +1336,9 @@
     state.stopTargetId = svc.id;
     state.stopOpenerSelector = openerSelector || ('[data-svc-id="' + svc.id + '"] [data-action="stop"]');
     state.inspectorMode = svc.stopPolicy === 'refused-docker' ? 'refused' : 'confirm-stop';
-    var stacked = isStackedWorkbench();
     renderWorkbench();
-    focusSelector('#wb-inspector #wb-sheet-title', { preventScroll: stacked });
-    if (stacked) {
-      var card = document.getElementById('wb-inspector');
-      if (card && typeof card.scrollIntoView === 'function') {
-        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        card.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-      }
+    if (!revealInspectorOnStacked('#wb-sheet-title')) {
+      focusSelector('#wb-sheet-title');
     }
   }
 
@@ -1307,7 +1407,7 @@
           }, 1000);
         } else {
           announce(t('msg.sigtermIgnored', { name: svc.name }));
-          renderWorkbench();
+          renderWorkbench(null, targetId);
         }
       } else {
         svc.stopped = true;
@@ -1318,7 +1418,7 @@
           state.stopOpenerSelector = null;
           renderWorkbench('#wb-inspector-heading');
         } else {
-          renderWorkbench();
+          renderWorkbench(null, targetId);
         }
       }
     }, 350);
@@ -1336,34 +1436,29 @@
     renderWorkbench('#wb-inspector-heading');
   }
 
-  function renderServiceList(restoreFocusSelector) {
+  function renderServiceList(updatedId) {
     var listEl = document.getElementById('wb-list');
     var emptyEl = document.getElementById('wb-empty');
     var summaryEl = document.getElementById('wb-summary');
     if (!listEl) return;
-    listEl.replaceChildren();
+    var oldRow = updatedId && listEl.querySelector('[data-svc-id="' + updatedId + '"]');
+    var active = document.activeElement;
+    var activeAction = oldRow && oldRow.contains(active) && active.dataset.action;
+    if (!updatedId) listEl.replaceChildren();
 
     var visible = filteredServices();
     var activeCount = visible.filter(function (s) { return !s.stopped; }).length;
-    if (summaryEl) {
-      summaryEl.textContent = formatSummary(visible.length, activeCount);
+    var needle = searchNeedle();
+    if (!updatedId) {
+      var secondaryCounts = renderSecondaryGroups();
+      listEl.hidden = !visible.length;
+      emptyEl.hidden = Boolean(visible.length || secondaryCounts.some(Boolean));
+      if (needle) summaryEl.textContent = t('wb.searchCount', { projects: visible.length, web: secondaryCounts[0], listeners: secondaryCounts[1] });
     }
-
-    if (!visible.length) {
-      listEl.hidden = true;
-      if (emptyEl) {
-        emptyEl.textContent = t('wb.empty');
-        emptyEl.hidden = false;
-      }
-      return;
-    }
-    listEl.hidden = false;
-    if (emptyEl) {
-      emptyEl.textContent = '';
-      emptyEl.hidden = true;
-    }
+    if (!needle) summaryEl.textContent = formatSummary(visible.length, activeCount);
 
     visible.forEach(function (svc) {
+      if (updatedId && (!oldRow || svc.id !== updatedId)) return;
       var isSelected = svc.id === state.selectedId;
       var card = createEl('div', 'svc-card' + (isSelected ? ' is-selected' : '') + (svc.stopped ? ' is-stopped' : ''));
       card.setAttribute('role', 'listitem');
@@ -1376,25 +1471,29 @@
       var nameBtn = createEl('button', 'svc-name-btn', svc.name);
       nameBtn.type = 'button';
       nameBtn.setAttribute('data-action', 'select');
+      nameBtn.setAttribute('aria-controls', 'wb-inspector');
       if (isSelected) nameBtn.setAttribute('aria-current', 'true');
       nameBtn.addEventListener('click', function () {
-        cancelStopFlow();
+        if (!isSelected) cancelStopFlow();
         state.selectedId = svc.id;
         announce(t('msg.inspecting', { name: svc.name }));
         renderWorkbench('[data-svc-id="' + svc.id + '"] [data-action="select"]');
-        revealInspectorOnStacked();
+        revealInspectorOnStacked(state.inspectorMode === 'inspect' ? null : '#wb-sheet-title');
       });
       namePair.appendChild(nameBtn);
 
-      var shield = createEl('span', 'shield-dot' + (svc.stopped ? ' is-stopped' : (svc.stopPolicy === 'refused-docker' ? ' is-warn' : '')), svc.stopped ? '–' : (svc.stopPolicy === 'refused-docker' ? '!' : '✓'));
-      shield.setAttribute('aria-hidden', 'true');
-      namePair.appendChild(shield);
-      if (svc.stopped) {
-        namePair.appendChild(createEl('span', 'visually-hidden', t('wb.shieldStoppedSr')));
-      } else if (svc.stopPolicy === 'refused-docker') {
-        namePair.appendChild(createEl('span', 'visually-hidden', t('wb.shieldDockerSr')));
+      if (svc.stopPolicy !== 'refused-docker') {
+        var shield = createEl('span', 'shield-dot' + (svc.stopped ? ' is-stopped' : ''), svc.stopped ? '–' : '✓');
+        shield.setAttribute('aria-hidden', 'true');
+        namePair.appendChild(shield);
+        if (svc.stopped) namePair.appendChild(createEl('span', 'visually-hidden', t('wb.shieldStoppedSr')));
       }
       titleGroup.appendChild(namePair);
+      if (svc.stopPolicy === 'refused-docker') {
+        titleGroup.appendChild(createEl('span', 'status-pill is-warn svc-protection', t('wb.protectedDocker')));
+      } else if (svc.stopPolicy === 'ignores-sigterm' && !svc.stopped) {
+        titleGroup.appendChild(createEl('span', 'svc-scenario', t('wb.forceDemo')));
+      }
 
       if (svc.hasSupporting && !svc.stopped) {
         var supBtn = createEl('button', 'support-pill', t('wb.supportToggle'));
@@ -1405,7 +1504,7 @@
         supBtn.setAttribute('aria-expanded', state.supportExpanded ? 'true' : 'false');
         supBtn.addEventListener('click', function () {
           state.supportExpanded = !state.supportExpanded;
-          renderServiceList('[data-svc-id="' + svc.id + '"] [data-action="support"]');
+          renderWorkbench('[data-svc-id="' + svc.id + '"] [data-action="support"]', svc.id);
         });
         titleGroup.appendChild(supBtn);
       }
@@ -1413,39 +1512,31 @@
       head.appendChild(titleGroup);
 
       var actions = createEl('div', 'svc-actions');
+      var inspectBtn = createEl('button', isSelected ? 'selected-tag' : 'row-btn', t(isSelected ? 'wb.selected' : 'wb.inspect'));
+      inspectBtn.type = 'button';
+      inspectBtn.setAttribute('data-action', 'inspect');
+      inspectBtn.setAttribute('aria-controls', 'wb-inspector');
+      inspectBtn.setAttribute('aria-label', t(isSelected ? 'wb.selectedAria' : 'wb.inspectAria', { name: svc.name }));
       if (isSelected) {
-        var selectedBtn = createEl('button', 'selected-tag', t('wb.selected'));
-        selectedBtn.type = 'button';
-        selectedBtn.setAttribute('data-action', 'inspect');
-        selectedBtn.setAttribute('aria-label', t('wb.selectedAria', { name: svc.name }));
-        selectedBtn.addEventListener('click', function () {
-          cancelStopFlow();
-          announce(t('msg.inspecting', { name: svc.name }));
-          renderWorkbench();
-          focusSelector('#wb-inspector-heading', { preventScroll: isStackedWorkbench() });
-          revealInspectorOnStacked();
-        });
-        actions.appendChild(selectedBtn);
-      } else {
-        var inspectBtn = createEl('button', 'row-btn', t('wb.inspect'));
-        inspectBtn.type = 'button';
-        inspectBtn.setAttribute('data-action', 'inspect');
-        inspectBtn.setAttribute('aria-label', t('wb.inspectAria', { name: svc.name }));
-        inspectBtn.addEventListener('click', function () {
-          cancelStopFlow();
-          state.selectedId = svc.id;
-          announce(t('msg.inspecting', { name: svc.name }));
-          renderWorkbench();
-          focusSelector('#wb-inspector-heading', { preventScroll: isStackedWorkbench() });
-          revealInspectorOnStacked();
-        });
-        actions.appendChild(inspectBtn);
+        var arrow = createEl('span', 'inspect-arrow', '↓');
+        arrow.setAttribute('aria-hidden', 'true');
+        inspectBtn.appendChild(arrow);
       }
+      inspectBtn.addEventListener('click', function () {
+        if (!isSelected) cancelStopFlow();
+        state.selectedId = svc.id;
+        announce(t('msg.inspecting', { name: svc.name }));
+        renderWorkbench();
+        var destination = state.inspectorMode === 'inspect' ? '#wb-inspector-heading' : '#wb-sheet-title';
+        if (!revealInspectorOnStacked(destination)) focusSelector(destination);
+      });
+      actions.appendChild(inspectBtn);
 
-      var stopBtn = createEl('button', 'row-btn' + (svc.stopped ? '' : ' is-danger'), t(svc.stopped ? 'wb.restart' : 'wb.stop'));
+      var stopAction = svc.stopped ? 'wb.restart' : (svc.stopPolicy === 'refused-docker' ? 'wb.stopPolicy' : 'wb.stop');
+      var stopBtn = createEl('button', 'row-btn', t(stopAction));
       stopBtn.type = 'button';
       stopBtn.setAttribute('data-action', 'stop');
-      stopBtn.setAttribute('aria-label', t(svc.stopped ? 'wb.restartAria' : 'wb.stopAria', { name: svc.name }));
+      stopBtn.setAttribute('aria-label', t(stopAction + 'Aria', { name: svc.name }));
       stopBtn.disabled = Boolean(svc.stopping);
       stopBtn.addEventListener('click', function () {
         startStopFlow(svc, '[data-svc-id="' + svc.id + '"] [data-action="stop"]');
@@ -1480,112 +1571,12 @@
         });
         routeActions.appendChild(copyBtn);
 
-        var renameBtn = createEl('button', 'row-btn', t('wb.rename'));
-        renameBtn.type = 'button';
-        renameBtn.setAttribute('data-action', 'rename');
-        renameBtn.setAttribute('aria-expanded', state.editingId === svc.id ? 'true' : 'false');
-        renameBtn.setAttribute('aria-label', t('wb.renameAria', { name: svc.name }));
-        if (state.editingId === svc.id) {
-          renameBtn.setAttribute('aria-controls', 'wb-edit-' + svc.id);
-        }
-        renameBtn.addEventListener('click', function () {
-          if (state.editingId === svc.id) {
-            state.editingId = null;
-            state.renameDraft = null;
-            state.renameError = null;
-            renderServiceList('[data-svc-id="' + svc.id + '"] [data-action="rename"]');
-          } else {
-            state.editingId = svc.id;
-            state.renameDraft = svc.alias;
-            state.renameError = null;
-            renderServiceList('[data-svc-id="' + svc.id + '"] .inline-edit-input');
-          }
-        });
-        routeActions.appendChild(renameBtn);
+        routeActions.appendChild(aliasButton(svc, false));
         routeRow.appendChild(routeActions);
         card.appendChild(routeRow);
 
-        if (state.editingId === svc.id) {
-          var editRow = createEl('form', 'inline-edit-row');
-          editRow.id = 'wb-edit-' + svc.id;
-          var input = createEl('input', 'inline-edit-input');
-          input.type = 'text';
-          input.value = state.renameDraft !== null ? state.renameDraft : svc.alias;
-          input.setAttribute('aria-label', t('wb.aliasInputAria', { name: svc.name }));
-          if (state.renameError) {
-            input.setAttribute('aria-invalid', 'true');
-            input.setAttribute('aria-describedby', 'wb-rename-err');
-          }
-          input.addEventListener('input', function () {
-            state.renameDraft = input.value;
-            if (state.renameError) {
-              state.renameError = null;
-              input.removeAttribute('aria-invalid');
-              input.removeAttribute('aria-describedby');
-              var existingErr = document.getElementById('wb-rename-err');
-              if (existingErr) existingErr.remove();
-            }
-          });
-          editRow.addEventListener('keydown', function (ev) {
-            if (ev.key !== 'Escape') return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            state.editingId = null;
-            state.renameDraft = null;
-            state.renameError = null;
-            renderServiceList('[data-svc-id="' + svc.id + '"] [data-action="rename"]');
-          });
-          editRow.appendChild(input);
-
-          var saveBtn = createEl('button', 'row-btn', t('wb.save'));
-          saveBtn.type = 'submit';
-          editRow.appendChild(saveBtn);
-
-          var cancelBtn = createEl('button', 'row-btn', t('wb.cancel'));
-          cancelBtn.type = 'button';
-          cancelBtn.addEventListener('click', function () {
-            state.editingId = null;
-            state.renameDraft = null;
-            state.renameError = null;
-            renderServiceList('[data-svc-id="' + svc.id + '"] [data-action="rename"]');
-          });
-          editRow.appendChild(cancelBtn);
-
-          editRow.addEventListener('submit', function (ev) {
-            ev.preventDefault();
-            var nextAlias = input.value.trim().toLowerCase();
-            state.renameDraft = input.value;
-            if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(nextAlias)) {
-              state.renameError = { key: 'wb.aliasError' };
-              renderServiceList('[data-svc-id="' + svc.id + '"] .inline-edit-input');
-              return;
-            }
-            var dup = state.services.some(function (other) {
-              return other.id !== svc.id && other.alias === nextAlias;
-            });
-            if (dup) {
-              state.renameError = { key: 'wb.aliasDup' };
-              renderServiceList('[data-svc-id="' + svc.id + '"] .inline-edit-input');
-              return;
-            }
-            svc.alias = nextAlias;
-            state.editingId = null;
-            state.renameDraft = null;
-            state.renameError = null;
-            var visAfterRename = reconcileVisibleSelection();
-            var stillVisible = visAfterRename.some(function (item) { return item.id === svc.id; });
-            announce(t('msg.aliasUpdated', { name: svc.name, url: routeUrl(svc) }));
-            renderWorkbench(stillVisible ? '[data-svc-id="' + svc.id + '"] [data-action="rename"]' : '#wb-search');
-            if (!stillVisible) focusSelector('#wb-search');
-          });
-          card.appendChild(editRow);
-
-          if (state.renameError) {
-            var errEl = createEl('div', 'inline-error', t(state.renameError.key));
-            errEl.id = 'wb-rename-err';
-            errEl.setAttribute('role', 'alert');
-            card.appendChild(errEl);
-          }
+        if (state.editingId === svc.id && !state.renameInInspector) {
+          card.appendChild(aliasEditor(svc, false));
         }
 
         if (svc.hasSupporting && state.supportExpanded) {
@@ -1595,12 +1586,134 @@
         }
       }
 
-      listEl.appendChild(card);
+      if (oldRow) {
+        oldRow.replaceWith(card);
+        if (activeAction) {
+          var replacement = card.querySelector('[data-action="' + activeAction + '"]');
+          (isFocusableVisible(replacement) ? replacement : nameBtn).focus({ preventScroll: true });
+        }
+      } else {
+        listEl.appendChild(card);
+      }
+    });
+  }
+
+  function aliasButton(svc, inInspector) {
+    var editing = state.editingId === svc.id && state.renameInInspector === inInspector;
+    var opener = inInspector ? '#wb-inspector' : '[data-svc-id="' + svc.id + '"]';
+    var button = createEl('button', inInspector ? 'action-btn' : 'row-btn', t('wb.rename'));
+    button.type = 'button';
+    button.dataset.action = 'rename';
+    button.setAttribute('aria-label', t('wb.renameAria', { name: svc.name }));
+    button.setAttribute('aria-expanded', String(editing));
+    if (editing) button.setAttribute('aria-controls', 'wb-edit-' + svc.id);
+    button.addEventListener('click', function () {
+      state.editingId = editing ? null : svc.id;
+      state.renameInInspector = inInspector;
+      state.renameDraft = editing ? null : svc.alias;
+      state.renameError = null;
+      renderWorkbench(opener + (editing ? ' [data-action="rename"]' : ' .inline-edit-input'));
+    });
+    return button;
+  }
+
+  function aliasEditor(svc, inInspector) {
+    var opener = inInspector ? '#wb-inspector' : '[data-svc-id="' + svc.id + '"]';
+    var renameSelector = opener + ' [data-action="rename"]';
+    var inputSelector = opener + ' .inline-edit-input';
+    var editor = createEl('div', 'alias-editor');
+    var form = createEl('form', 'inline-edit-row');
+    form.id = 'wb-edit-' + svc.id;
+    var preview = createEl('code', 'alias-preview');
+    preview.id = 'wb-alias-preview-' + svc.id;
+    var input = createEl('input', 'inline-edit-input');
+    input.type = 'text';
+    input.value = state.renameDraft;
+    input.setAttribute('aria-label', t('wb.aliasInputAria', { name: svc.name }));
+    function aliasError(nextAlias) {
+      if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(nextAlias)) return 'wb.aliasError';
+      if (state.services.some(function (other) { return other.id !== svc.id && other.alias === nextAlias; })) return 'wb.aliasDup';
+      return null;
+    }
+    function updatePreview() {
+      var nextAlias = input.value.trim().toLowerCase();
+      preview.hidden = Boolean(aliasError(nextAlias));
+      preview.textContent = preview.hidden ? '' : routeUrl({ alias: nextAlias });
+      if (preview.hidden) input.removeAttribute('aria-describedby');
+      else input.setAttribute('aria-describedby', preview.id);
+    }
+    updatePreview();
+    input.addEventListener('input', function () {
+      state.renameDraft = input.value;
+      if (state.renameError) {
+        state.renameError = null;
+        input.removeAttribute('aria-invalid');
+        editor.querySelector('.inline-error').remove();
+      }
+      updatePreview();
     });
 
-    if (restoreFocusSelector) {
-      focusSelector(restoreFocusSelector);
+    function closeEditor() {
+      state.editingId = null;
+      state.renameDraft = null;
+      state.renameError = null;
     }
+
+    function cancel() {
+      closeEditor();
+      renderWorkbench(renameSelector);
+    }
+
+    form.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancel();
+    });
+
+    form.appendChild(input);
+    var save = createEl('button', 'row-btn', t('wb.save'));
+    save.type = 'submit';
+    form.appendChild(save);
+    var back = createEl('button', 'row-btn', t('wb.cancel'));
+    back.type = 'button';
+    back.addEventListener('click', cancel);
+    form.appendChild(back);
+    editor.appendChild(form);
+    editor.appendChild(preview);
+
+    if (state.renameError) {
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', 'wb-rename-err');
+      var error = createEl('div', 'inline-error', t(state.renameError));
+      error.id = 'wb-rename-err';
+      error.setAttribute('role', 'alert');
+      editor.appendChild(error);
+    }
+
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var nextAlias = input.value.trim().toLowerCase();
+      state.renameDraft = input.value;
+      state.renameError = aliasError(nextAlias);
+      if (state.renameError) {
+        renderWorkbench(inputSelector);
+        var rejectedEditor = document.getElementById('wb-rename-err').parentElement;
+        var bounds = rejectedEditor.getBoundingClientRect();
+        var topInset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+        if (bounds.top < topInset || bounds.bottom > window.innerHeight) {
+          rejectedEditor.scrollIntoView({ behavior: 'instant', block: 'center' });
+        }
+        return;
+      }
+      svc.alias = nextAlias;
+      closeEditor();
+      var visible = reconcileVisibleSelection();
+      var stillVisible = visible.some(function (item) { return item.id === svc.id; });
+      announce(t('msg.aliasUpdated', { name: svc.name, url: routeUrl(svc) }));
+      renderWorkbench(stillVisible ? renameSelector : '#wb-search');
+    });
+    return editor;
   }
 
   function addEvidenceRow(grid, label, value, mono) {
@@ -1608,19 +1721,62 @@
     row.appendChild(createEl('span', 'evidence-label', label));
     row.appendChild(createEl('span', 'evidence-val' + (mono ? ' mono' : ''), value));
     grid.appendChild(row);
+    return row;
+  }
+
+  function inspectorBackButton(targetSelector, groupButton) {
+    var button = createEl('button', 'row-btn back-to-list-btn');
+    button.type = 'button';
+    var arrow = createEl('span', 'back-arrow', '↑');
+    arrow.setAttribute('aria-hidden', 'true');
+    button.append(arrow, createEl('span', '', t('ins.backToList')));
+    button.addEventListener('click', function () {
+      if (groupButton && groupButton.getAttribute('aria-expanded') === 'false') groupButton.click();
+      var target = document.querySelector(targetSelector);
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      if (typeof target.scrollIntoView === 'function') {
+        var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        target.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'center' });
+      }
+    });
+    return button;
+  }
+
+  function renderSecondaryInspector(root, row) {
+    var group = row.closest('ul');
+    var groupButton = document.querySelector('button[aria-controls="' + group.id + '"]');
+    var head = createEl('div', 'inspector-head');
+    var title = createEl('div');
+    title.appendChild(createEl('div', 'inspector-kicker', groupButton.querySelector('[data-i18n]').textContent));
+    var heading = createEl('h3', '', row.querySelector('[data-i18n]').textContent);
+    heading.id = 'wb-inspector-heading';
+    heading.tabIndex = -1;
+    title.append(heading, createEl('p', 'inspector-address', row.querySelector('code').textContent));
+    head.appendChild(title);
+    root.append(inspectorBackButton('[data-secondary="' + row.dataset.secondary + '"]', groupButton), head,
+      createEl('p', 'secondary-inspector-reason', t(row.dataset.reason)));
   }
 
   function renderInspector() {
     var root = document.getElementById('wb-inspector');
     if (!root) return;
     root.replaceChildren();
+    delete root.dataset.service;
+
+    var secondary = selectedSecondary();
+    if (secondary) {
+      renderSecondaryInspector(root, secondary);
+      return;
+    }
 
     var visible = filteredServices();
     if (!visible.length) {
+      var secondaryOnly = document.getElementById('wb-empty').hidden;
       var emptyHead = createEl('div', 'inspector-head');
       var emptyBox = createEl('div');
       emptyBox.appendChild(createEl('div', 'inspector-kicker', t('ins.kicker')));
-      var emptyH3 = createEl('h3', '', t('ins.emptyTitle'));
+      var emptyH3 = createEl('h3', '', t(secondaryOnly ? 'ins.secondaryTitle' : 'ins.emptyTitle'));
       emptyH3.id = 'wb-inspector-heading';
       emptyH3.tabIndex = -1;
       emptyBox.appendChild(emptyH3);
@@ -1630,24 +1786,14 @@
       var emptySheet = createEl('div', 'stop-sheet');
       emptySheet.setAttribute('role', 'group');
       emptySheet.setAttribute('aria-labelledby', 'wb-inspector-heading');
-      emptySheet.appendChild(createEl('p', '', t('ins.emptyBody')));
-      var emptyActions = createEl('div', 'inspector-actions');
-      var clearBtn = createEl('button', 'action-btn', t('ins.clearFilter'));
-      clearBtn.type = 'button';
-      clearBtn.addEventListener('click', function () {
-        var searchEl = document.getElementById('wb-search');
-        state.query = '';
-        if (searchEl) searchEl.value = '';
-        cancelStopFlow();
-        renderWorkbench('#wb-search');
-      });
-      emptyActions.appendChild(clearBtn);
-      emptySheet.appendChild(emptyActions);
+      emptySheet.appendChild(createEl('p', '', t(secondaryOnly ? 'ins.secondaryBody' : 'ins.emptyBody')));
       root.appendChild(emptySheet);
       return;
     }
 
     var svc = selectedService();
+    root.dataset.service = svc.id;
+    root.appendChild(inspectorBackButton('[data-svc-id="' + svc.id + '"] [data-action="select"]'));
     if (svc.stopping) {
       state.stopTargetId = svc.id;
       state.inspectorMode = 'stopping';
@@ -1668,6 +1814,9 @@
     headingEl.id = 'wb-inspector-heading';
     headingEl.tabIndex = -1;
     titleBox.appendChild(headingEl);
+    if (state.inspectorMode === 'inspect' && !svc.stopped) {
+      titleBox.appendChild(createEl('p', 'inspector-address', routeUrl(svc)));
+    }
     head.appendChild(titleBox);
 
     var pillClass = 'status-pill';
@@ -1677,30 +1826,13 @@
       pillText = t('ins.badgeStopped');
     } else if (svc.stopPolicy === 'refused-docker') {
       pillClass += ' is-warn';
-      pillText = t('ins.badgeDocker');
+      pillText = t('wb.protectedDocker');
     } else if (svc.stopPolicy === 'ignores-sigterm') {
       pillClass += ' is-danger';
       pillText = t('ins.badgeIgnoresSigterm');
     }
 
-    var headActions = createEl('div', 'inspector-head-actions');
-    headActions.appendChild(createEl('span', pillClass, pillText));
-    var backListBtn = createEl('button', 'row-btn back-to-list-btn');
-    backListBtn.type = 'button';
-    var backArrow = createEl('span', 'back-arrow', '↑');
-    backArrow.setAttribute('aria-hidden', 'true');
-    backListBtn.appendChild(backArrow);
-    backListBtn.appendChild(createEl('span', '', t('ins.backToList')));
-    backListBtn.addEventListener('click', function () {
-      var targetRow = document.querySelector('[data-svc-id="' + svc.id + '"]');
-      if (targetRow && typeof targetRow.scrollIntoView === 'function') {
-        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        targetRow.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
-      }
-      focusSelector('[data-svc-id="' + svc.id + '"] [data-action="select"]');
-    });
-    headActions.appendChild(backListBtn);
-    head.appendChild(headActions);
+    head.appendChild(createEl('span', pillClass, pillText));
     root.appendChild(head);
 
     if (state.inspectorMode === 'confirm-stop' || state.inspectorMode === 'stopping') {
@@ -1814,6 +1946,53 @@
       return;
     }
 
+    var insActions = createEl('div', 'inspector-actions primary-inspector-actions');
+    root.appendChild(insActions);
+    if (svc.stopped) {
+      var restartBtn = createEl('button', 'action-btn is-primary', t('ins.restartBtn'));
+      restartBtn.type = 'button';
+      restartBtn.setAttribute('data-action', 'restart');
+      restartBtn.addEventListener('click', function () {
+        svc.stopped = false;
+        svc.stopLog = [];
+        announce(t('msg.restarted', { name: svc.name }));
+        renderWorkbench('#wb-inspector .action-btn');
+      });
+      insActions.appendChild(restartBtn);
+    } else {
+      var preview = createEl('p', 'inspector-preview', t('ins.openHint'));
+      preview.id = 'wb-open-hint';
+      preview.setAttribute('role', 'status');
+      var openBtn = createEl('button', 'action-btn', t('ins.open'));
+      openBtn.type = 'button';
+      openBtn.setAttribute('aria-describedby', preview.id);
+      openBtn.addEventListener('click', function () {
+        preview.textContent = t('ins.openPreview', { url: routeUrl(svc) });
+      });
+      insActions.appendChild(openBtn);
+
+      var copyRouteBtn = createEl('button', 'action-btn', t('ins.copyRoute'));
+      copyRouteBtn.type = 'button';
+      copyRouteBtn.setAttribute('data-action', 'copy-route');
+      copyRouteBtn.addEventListener('click', function () {
+        copyText(routeUrl(svc), copyRouteBtn, t('ins.copyRoute'));
+      });
+      insActions.appendChild(copyRouteBtn);
+
+      var stopTrigger = createEl('button', 'action-btn', t(svc.stopPolicy === 'refused-docker' ? 'wb.stopPolicy' : 'wb.stop'));
+      stopTrigger.type = 'button';
+      stopTrigger.setAttribute('data-action', 'stop');
+      stopTrigger.addEventListener('click', function () {
+        startStopFlow(svc, '#wb-inspector [data-action="stop"]');
+      });
+      insActions.appendChild(stopTrigger);
+      insActions.appendChild(aliasButton(svc, true));
+      if (state.editingId === svc.id && state.renameInInspector) {
+        root.appendChild(aliasEditor(svc, true));
+      }
+      root.appendChild(preview);
+    }
+
     var grid = createEl('div', 'evidence-grid');
     addEvidenceRow(grid, t('ins.pid'), serviceField(svc, 'ancestry'), true);
     addEvidenceRow(grid, t('ins.repo'), svc.repo + ' (' + svc.branch + ')', true);
@@ -1821,7 +2000,16 @@
     addEvidenceRow(grid, t('ins.manifest'), svc.manifest, false);
     addEvidenceRow(grid, t('ins.bind'), serviceField(svc, 'bind'), true);
     addEvidenceRow(grid, t('ins.probe'), svc.stopped ? (t('ins.probeStoppedPrefix') + svc.probe) : svc.probe, false);
-    addEvidenceRow(grid, t('ins.route'), svc.stopped ? t('wb.stoppedLabel') : (routeUrl(svc) + ' → 127.0.0.1:' + svc.port), true);
+    var routeRow = addEvidenceRow(grid, t('ins.route'), svc.stopped ? t('wb.stoppedLabel') : (routeUrl(svc) + ' → 127.0.0.1:' + svc.port), true);
+    if (!svc.stopped) {
+      var copyOrigBtn = createEl('button', 'row-btn evidence-action', t('ins.copyOrig'));
+      copyOrigBtn.type = 'button';
+      copyOrigBtn.setAttribute('data-action', 'copy-orig');
+      copyOrigBtn.addEventListener('click', function () {
+        copyText('http://127.0.0.1:' + svc.port, copyOrigBtn, t('ins.copyOrig'));
+      });
+      routeRow.appendChild(copyOrigBtn);
+    }
 
     var policyKey = 'ins.policyOwned';
     if (svc.stopPolicy === 'refused-docker') policyKey = 'ins.policyDocker';
@@ -1839,62 +2027,24 @@
       root.appendChild(doneBox);
     }
 
-    var insActions = createEl('div', 'inspector-actions');
-    if (svc.stopped) {
-      var restartBtn = createEl('button', 'action-btn is-primary', t('ins.restartBtn'));
-      restartBtn.type = 'button';
-      restartBtn.setAttribute('data-action', 'restart');
-      restartBtn.addEventListener('click', function () {
-        svc.stopped = false;
-        svc.stopLog = [];
-        announce(t('msg.restarted', { name: svc.name }));
-        renderWorkbench('#wb-inspector .action-btn');
-      });
-      insActions.appendChild(restartBtn);
-    } else {
-      var copyRouteBtn = createEl('button', 'action-btn', t('ins.copyRoute'));
-      copyRouteBtn.type = 'button';
-      copyRouteBtn.setAttribute('data-action', 'copy-route');
-      copyRouteBtn.addEventListener('click', function () {
-        copyText(routeUrl(svc), copyRouteBtn, t('ins.copyRoute'));
-      });
-      insActions.appendChild(copyRouteBtn);
-
-      var copyOrigBtn = createEl('button', 'action-btn', t('ins.copyOrig'));
-      copyOrigBtn.type = 'button';
-      copyOrigBtn.setAttribute('data-action', 'copy-orig');
-      copyOrigBtn.addEventListener('click', function () {
-        copyText('http://127.0.0.1:' + svc.port, copyOrigBtn, t('ins.copyOrig'));
-      });
-      insActions.appendChild(copyOrigBtn);
-
-      var stopTrigger = createEl('button', 'action-btn is-danger', t('ins.reviewStop'));
-      stopTrigger.type = 'button';
-      stopTrigger.setAttribute('data-action', 'stop');
-      stopTrigger.addEventListener('click', function () {
-        startStopFlow(svc, '#wb-inspector .action-btn.is-danger');
-      });
-      insActions.appendChild(stopTrigger);
-    }
-    root.appendChild(insActions);
   }
 
-  function renderWorkbench(restoreFocusSelector) {
-    renderServiceList(restoreFocusSelector);
-    renderInspector();
-    if (restoreFocusSelector && restoreFocusSelector.indexOf('#wb-inspector') === 0) {
-      focusSelector(restoreFocusSelector);
+  function renderWorkbench(restoreFocusSelector, updatedId) {
+    var active = document.activeElement;
+    renderServiceList(updatedId);
+    if (!updatedId) renderInspector();
+    if (state.copyFallbackText !== null && placeCopyFallback() && copyFallbackBox.contains(active)) {
+      active.focus({ preventScroll: true });
     }
+    focusSelector(restoreFocusSelector);
   }
 
   function initWorkbench() {
+    copyFallbackBox = document.getElementById('copy-fallback');
     var helperBtn = document.getElementById('wb-helper-toggle');
     var searchEl = document.getElementById('wb-search');
     var resetBtn = document.getElementById('wb-reset-btn');
-    var webToggle = document.getElementById('wb-toggle-web-other');
-    var webList = document.getElementById('wb-other-web-list');
-    var lisToggle = document.getElementById('wb-toggle-listeners');
-    var lisList = document.getElementById('wb-other-listeners-list');
+    document.getElementById('wb-clear-search').addEventListener('click', clearSearch);
 
     if (helperBtn) {
       helperBtn.addEventListener('click', function () {
@@ -1921,20 +2071,11 @@
             ev.preventDefault();
             searchEl.focus();
           }
-        } else if (ev.key === 'Escape' && document.activeElement === searchEl) {
+        } else if (ev.key === 'Escape' && document.activeElement === searchEl && searchEl.value) {
           ev.preventDefault();
-          searchEl.value = '';
-          state.query = '';
-          cancelStopFlow();
-          renderWorkbench();
+          clearSearch();
         }
       });
-    }
-
-    function setDisclosure(btn, list, expanded) {
-      if (!btn || !list) return;
-      btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      list.hidden = !expanded;
     }
 
     if (resetBtn) {
@@ -1951,8 +2092,7 @@
         state.supportExpanded = false;
         state.stopOpenerSelector = null;
         state.helperEnabled = true;
-        setDisclosure(webToggle, webList, false);
-        setDisclosure(lisToggle, lisList, false);
+        state.expandedGroups = {};
         hideCopyFallback(false);
         syncHelperControls();
         renderWorkbench();
@@ -1960,16 +2100,25 @@
       });
     }
 
-    function wireDisclosure(btn, list) {
-      if (!btn || !list) return;
-      btn.addEventListener('click', function () {
-        var expanded = btn.getAttribute('aria-expanded') === 'true';
-        setDisclosure(btn, list, !expanded);
+    Object.keys(secondaryGroups).forEach(function (id) {
+      var button = document.getElementById(id);
+      var list = document.getElementById(secondaryGroups[id]);
+      button.addEventListener('click', function () {
+        var expanded = button.getAttribute('aria-expanded') !== 'true';
+        if (!searchNeedle()) state.expandedGroups[id] = expanded;
+        button.setAttribute('aria-expanded', String(expanded));
+        list.hidden = !expanded;
       });
-    }
+    });
 
-    wireDisclosure(webToggle, webList);
-    wireDisclosure(lisToggle, lisList);
+    document.querySelectorAll('[data-secondary]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        cancelStopFlow();
+        state.selectedId = button.dataset.secondary;
+        renderWorkbench();
+        if (!revealInspectorOnStacked()) focusSelector('#wb-inspector-heading');
+      });
+    });
 
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape' || ev.defaultPrevented) return;

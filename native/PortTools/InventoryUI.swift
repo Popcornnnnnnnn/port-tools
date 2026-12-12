@@ -393,6 +393,7 @@ struct ServiceDetailRow: View {
     let label: LocalizedStringKey
     let value: String
     var monospaced = false
+    var lineLimit: Int? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -401,6 +402,8 @@ struct ServiceDetailRow: View {
                 .frame(width: 90, alignment: .leading)
             Text(value)
                 .font(monospaced ? .system(size: 11.5, design: .monospaced) : .system(size: 11.5))
+                .lineLimit(lineLimit)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -423,7 +426,9 @@ private struct NavigationBackButtonStyle: ButtonStyle {
 
 struct ServiceDetailView: View {
     let service: ServiceRecord
+    let stopPlanLoadingServiceID: String?
     let onBack: () -> Void
+    let onReprobe: (() -> Void)?
     let onReviewStop: () -> Void
     let onClassification: (String) -> Void
     let onTogglePin: () -> Void
@@ -475,6 +480,8 @@ struct ServiceDetailView: View {
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Menu {
+                    Button("Re-probe service", systemImage: "arrow.clockwise") { onReprobe?() }
+                        .disabled(onReprobe == nil)
                     Menu("Display as") {
                         Button("Automatic") { onClassification("auto") }
                         Button("Page") { onClassification("page") }
@@ -553,6 +560,17 @@ struct ServiceDetailView: View {
                             }
                         }
                         .controlSize(.small)
+
+                        if stopPlanLoadingServiceID == service.id {
+                            ProgressView(portToolsString("Checking stop plan…"))
+                                .controlSize(.small)
+                        } else {
+                            Button("Review safe stop…", systemImage: "stop.circle", action: onReviewStop)
+                                .buttonStyle(.bordered)
+                                .tint(.red)
+                                .controlSize(.small)
+                                .disabled(stopPlanLoadingServiceID != nil)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -608,9 +626,6 @@ struct ServiceDetailView: View {
                         ServiceDetailRow(label: "Command", value: service.process.command ?? "Unknown", monospaced: true)
                     }
 
-                    Button("Review safe stop…", systemImage: "stop.circle", action: onReviewStop)
-                        .buttonStyle(.bordered)
-                        .tint(.red)
                 }
                 .padding(18)
                 .background(TransientScrollViewConfigurator(model: scrollIndicator))
@@ -664,46 +679,124 @@ struct ForceStopReview: Identifiable {
     let plan: ForceStopPlanRecord
 }
 
+private struct StopReasons: View {
+    let reasons: [String]
+
+    var body: some View {
+        ForEach(reasons, id: \.self) { reason in
+            let issue = portToolsStopIssue(reason)
+            Label(issue.message, systemImage: "exclamationmark.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let detail = issue.detail {
+                DisclosureGroup(portToolsString("Technical details")) {
+                    Text(detail).textSelection(.enabled)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 struct StopConfirmationView: View {
     let review: StopReview
     @Binding var isStopping: Bool
     let onConfirm: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var copiedSuggestedCommand = false
 
     private var isEligible: Bool {
         review.plan.decision == "eligible" && review.plan.planToken != nil
     }
 
+    private var isStandalone: Bool {
+        isEligible && review.plan.scope == "standalone"
+    }
+
+    private var displayCommand: String? {
+        for candidate in [review.plan.rootProcess.command, review.service.process.command] {
+            if let value = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    private var displayCWD: String? {
+        for candidate in [review.plan.rootProcess.cwd, review.service.process.cwd] {
+            if let value = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !value.isEmpty,
+               value != "/" {
+                return value
+            }
+        }
+        return nil
+    }
+
+    private var verifySummary: String {
+        let targets = review.plan.gracefulPlan.verifyListenersReleased
+            .map { "\($0.address):\($0.port)" }
+            .joined(separator: ", ")
+        return targets.isEmpty ? listenerEndpoint(review.service) : targets
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: isEligible ? "stop.circle.fill" : "exclamationmark.shield.fill")
+                Image(systemName: isEligible ? (isStandalone ? "exclamationmark.triangle.fill" : "stop.circle.fill") : "exclamationmark.shield.fill")
                     .font(.system(size: 24))
-                    .foregroundStyle(isEligible ? .red : .orange)
+                    .foregroundStyle((isEligible && !isStandalone) ? .red : .orange)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isEligible ? "Stop this service?" : "Cannot stop this service safely")
+                    Text(portToolsString(isEligible ? (isStandalone ? "Stop standalone process?" : "Stop this service?") : "Cannot stop this service safely"))
                         .font(.headline)
-                    Text("Port Tools revalidates this exact process tree before sending SIGTERM.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        isStandalone
+                            ? portToolsString("Port Tools will send SIGTERM to the processes listed below.")
+                            : portToolsString("Port Tools revalidates this exact process tree before sending SIGTERM.")
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
+            }
+
+            if isStandalone, let warnings = review.plan.warnings, !warnings.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(warnings, id: \.self) { warning in
+                        Label(portToolsStopIssue(warning).message, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.orange.opacity(0.28), lineWidth: 1)
+                )
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 ServiceDetailRow(label: "Service", value: serviceName(review.service))
                 ServiceDetailRow(label: "Root PID", value: String(review.plan.rootProcess.pid), monospaced: true)
+                if let displayCommand {
+                    ServiceDetailRow(label: "Command", value: displayCommand, monospaced: true, lineLimit: 4)
+                }
+                if isStandalone, let displayCWD {
+                    ServiceDetailRow(label: "Working dir", value: displayCWD, monospaced: true)
+                }
+                let signalOrder = review.plan.gracefulPlan.pids.map(String.init).joined(separator: " → ")
+                if isEligible || !signalOrder.isEmpty {
+                    ServiceDetailRow(
+                        label: "Signal order",
+                        value: signalOrder.isEmpty ? "None" : signalOrder,
+                        monospaced: true
+                    )
+                }
                 ServiceDetailRow(
-                    label: "Signal order",
-                    value: review.plan.gracefulPlan.pids.map(String.init).joined(separator: " → ").isEmpty
-                        ? "None"
-                        : review.plan.gracefulPlan.pids.map(String.init).joined(separator: " → "),
-                    monospaced: true
-                )
-                ServiceDetailRow(
-                    label: "Verify",
-                    value: review.plan.gracefulPlan.verifyListenersReleased
-                        .map { "\($0.address):\($0.port)" }
-                        .joined(separator: ", "),
+                    label: isEligible ? "Verify" : "Listener",
+                    value: verifySummary,
                     monospaced: true
                 )
             }
@@ -713,11 +806,38 @@ struct StopConfirmationView: View {
                     Text("WHY IT WAS REFUSED")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
-                    ForEach(review.plan.reasons, id: \.self) { reason in
-                        Label(reason, systemImage: "exclamationmark.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    StopReasons(reasons: review.plan.reasons)
+                }
+            }
+
+            if !isEligible,
+               let suggested = review.plan.suggestedCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !suggested.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("SUGGESTED COMMAND")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                    HStack(spacing: 8) {
+                        Text(suggested)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(suggested, forType: .string)
+                            copiedSuggestedCommand = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+                                copiedSuggestedCommand = false
+                            }
+                        } label: {
+                            Label(copiedSuggestedCommand ? "Copied" : "Copy", systemImage: copiedSuggestedCommand ? "checkmark" : "doc.on.doc")
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
+                    .padding(10)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
 
@@ -732,13 +852,13 @@ struct StopConfirmationView: View {
                 Button(isEligible ? "Cancel" : "Done") { dismiss() }
                     .disabled(isStopping)
                 if isEligible {
-                    Button("Stop service", role: .destructive) { onConfirm() }
+                    Button(portToolsString(isStandalone ? "Stop process" : "Stop service"), role: .destructive) { onConfirm() }
                         .disabled(isStopping)
                 }
             }
         }
         .padding(18)
-        .frame(width: 430)
+        .frame(width: 460)
         .overlay {
             if isStopping {
                 ProgressView("Revalidating and stopping…")
@@ -768,7 +888,7 @@ struct ForceStopConfirmationView: View {
                     .font(.system(size: 26))
                     .foregroundStyle(.red)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isEligible ? "Force stop this service?" : "Force stop refused")
+                    Text(portToolsString(isEligible ? "Force stop this service?" : "Force stop refused"))
                         .font(.headline)
                     Text("SIGKILL cannot be handled or postponed by the app. Port Tools will revalidate every PID and listener again.")
                         .font(.caption)
@@ -789,11 +909,7 @@ struct ForceStopConfirmationView: View {
                 )
             }
 
-            ForEach(review.plan.reasons, id: \.self) { reason in
-                Label(reason, systemImage: "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            StopReasons(reasons: review.plan.reasons)
 
             HStack {
                 Spacer()
@@ -1294,20 +1410,6 @@ struct ExpandableContent<Content: View>: View {
     }
 }
 
-struct WindowFrameReader: NSViewRepresentable {
-    let onChange: (Int?, CGRect) -> Void
-
-    func makeNSView(context: Context) -> NSView {
-        NSView(frame: .zero)
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        DispatchQueue.main.async {
-            onChange(view.window?.windowNumber, view.convert(view.bounds, to: nil))
-        }
-    }
-}
-
 struct ScrollIndicatorMetrics: Equatable {
     var offset: CGFloat = 0
     var viewportHeight: CGFloat = 0
@@ -1600,18 +1702,19 @@ struct ServiceRow: View {
     let backgroundServicesExpanded: Bool
     let fillsProjectCard: Bool
     var isKeyboardSelected: Bool = false
+    let stopPlanLoadingServiceID: String?
     let onToggleBackgroundServices: (() -> Void)?
     let onRename: () -> Void
     let onRenameProject: (() -> Void)?
-    let onSaveAlias: (String) -> Void
+    let onSaveAlias: (String, @escaping (Result<RouteRecord, Error>) -> Void) -> Void
     let onRemoveAlias: (() -> Void)?
     let onEvidence: () -> Void
+    let onReprobe: (() -> Void)?
     let onReviewStop: () -> Void
     let onTogglePin: () -> Void
     let onIgnore: () -> Void
     let onClassification: (String) -> Void
     let onMessage: (String) -> Void
-    let onError: (String) -> Void
 
     @State private var isHovered = false
     @State private var isLinkHovered = false
@@ -1620,11 +1723,9 @@ struct ServiceRow: View {
     @State private var copiedRecently = false
     @State private var copyResetWorkItem: DispatchWorkItem?
     @State private var isEditingAlias = false
+    @State private var isSavingAlias = false
     @State private var aliasDraft = ""
-    @State private var aliasEditorDidFocus = false
-    @State private var aliasEditorFrame = CGRect.zero
-    @State private var aliasEditorWindowNumber: Int?
-    @State private var aliasClickMonitor: Any?
+    @State private var aliasError: (message: String, detail: String?)?
     @FocusState private var aliasFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1700,8 +1801,11 @@ struct ServiceRow: View {
                     ) { beginAliasEditing() }
                     if let onRemoveAlias {
                         Button("Remove local address", systemImage: "link.badge.minus", role: .destructive, action: onRemoveAlias)
+                            .disabled(isSavingAlias)
                     }
                     Button("Why this was detected", systemImage: "info.circle", action: onEvidence)
+                    Button("Re-probe service", systemImage: "arrow.clockwise") { onReprobe?() }
+                        .disabled(onReprobe == nil)
                     Menu("Display as") {
                         Button("Automatic") { onClassification("auto") }
                         Button("Page") { onClassification("page") }
@@ -1709,6 +1813,7 @@ struct ServiceRow: View {
                         Button("Listener") { onClassification("listener") }
                     }
                     Button("Review safe stop…", systemImage: "stop.circle", action: onReviewStop)
+                        .disabled(stopPlanLoadingServiceID != nil)
                     Divider()
                     Button("Ignore", systemImage: "eye.slash", action: onIgnore)
                     if let path = service.project?.root {
@@ -1752,7 +1857,9 @@ struct ServiceRow: View {
                     HStack(spacing: 0) {
                         TextField("project-name", text: $aliasDraft)
                             .textFieldStyle(.plain)
+                            .accessibilityLabel(portToolsString("Local address alias"))
                             .focused($aliasFocused)
+                            .onChange(of: aliasDraft) { _, _ in aliasError = nil }
                             .onSubmit { saveAlias() }
                         Text(portless.runtimeStatus == .active ? ".localhost" : ".localhost:17890")
                             .foregroundStyle(.secondary)
@@ -1765,22 +1872,30 @@ struct ServiceRow: View {
                         RoundedRectangle(cornerRadius: 6)
                             .stroke(aliasIsValid ? Color.accentColor.opacity(0.45) : Color.red.opacity(0.65))
                     )
-                    .background(
-                        WindowFrameReader { windowNumber, frame in
-                            aliasEditorWindowNumber = windowNumber
-                            aliasEditorFrame = frame
+                    Button(portToolsString("Save")) { saveAlias() }
+                    Button(portToolsString("Cancel")) { cancelAliasEditing() }
+                }
+                .controlSize(.small)
+                .disabled(isSavingAlias)
+                .onExitCommand { cancelAliasEditing() }
+                .help(portToolsString("Press Return to save or Escape to cancel."))
+                if isSavingAlias {
+                    ProgressView(portToolsString("Saving local address…"))
+                        .controlSize(.small)
+                        .font(.caption)
+                } else if let aliasError {
+                    Label(aliasError.message, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(Color.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail = aliasError.detail {
+                        DisclosureGroup(portToolsString("Technical details")) {
+                            Text(detail).textSelection(.enabled)
                         }
-                    )
-                    .onChange(of: aliasFocused) { _, focused in
-                        if focused {
-                            aliasEditorDidFocus = true
-                        } else {
-                            saveAliasWhenFocusLeaves()
-                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     }
                 }
-                .onExitCommand { cancelAliasEditing() }
-                .help("Press Return or click elsewhere to save. Press Escape to cancel.")
             } else {
                 HStack(spacing: 5) {
                     Button {
@@ -1868,11 +1983,18 @@ struct ServiceRow: View {
                         .onHover { isStopHovered = $0 }
                         .help("Review safe stop…")
                         .accessibilityLabel("Review safe stop…")
+                        .disabled(stopPlanLoadingServiceID != nil)
                     }
                     .opacity(showQuickActions ? 1 : 0)
                     .allowsHitTesting(showQuickActions)
                     .animation(.easeOut(duration: 0.1), value: showQuickActions)
                 }
+            }
+
+            if stopPlanLoadingServiceID == service.id {
+                ProgressView(portToolsString("Checking stop plan…"))
+                    .controlSize(.small)
+                    .font(.caption)
             }
         }
         .padding(.horizontal, 8)
@@ -1895,7 +2017,6 @@ struct ServiceRow: View {
             withAnimation(.easeOut(duration: 0.1)) { isHovered = hovering }
         }
         .onDisappear {
-            removeAliasClickMonitor()
             copyResetWorkItem?.cancel()
             copyResetWorkItem = nil
         }
@@ -1918,57 +2039,39 @@ struct ServiceRow: View {
     }
 
     private func beginAliasEditing() {
+        guard !isEditingAlias else { return }
         aliasDraft = service.route?.alias ?? suggestedAlias(service)
-        aliasEditorDidFocus = false
+        aliasError = nil
         isEditingAlias = true
-        DispatchQueue.main.async {
-            aliasFocused = true
-            installAliasClickMonitor()
-        }
+        DispatchQueue.main.async { aliasFocused = true }
     }
 
     private func cancelAliasEditing() {
-        removeAliasClickMonitor()
-        aliasEditorDidFocus = false
+        guard !isSavingAlias else { return }
+        aliasError = nil
         isEditingAlias = false
         aliasFocused = false
     }
 
     private func saveAlias() {
-        guard aliasIsValid else { return }
-        removeAliasClickMonitor()
-        aliasEditorDidFocus = false
-        isEditingAlias = false
-        aliasFocused = false
-        onSaveAlias(normalizedAlias)
-    }
-
-    private func saveAliasWhenFocusLeaves() {
-        guard isEditingAlias, aliasEditorDidFocus else { return }
-        if aliasIsValid {
-            saveAlias()
-        } else {
-            onError("Use lowercase letters, numbers, and hyphens")
+        guard isEditingAlias, !isSavingAlias else { return }
+        guard aliasIsValid else {
+            aliasError = (portToolsString("Use 1–63 lowercase letters, numbers, or hyphens. Start and end with a letter or number."), nil)
             DispatchQueue.main.async { aliasFocused = true }
+            return
         }
-    }
-
-    private func installAliasClickMonitor() {
-        guard aliasClickMonitor == nil else { return }
-        aliasClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { event in
-            let isInsideEditor = event.windowNumber == aliasEditorWindowNumber
-                && aliasEditorFrame.contains(event.locationInWindow)
-            if !isInsideEditor {
-                DispatchQueue.main.async { saveAliasWhenFocusLeaves() }
+        aliasError = nil
+        isSavingAlias = true
+        onSaveAlias(normalizedAlias) { result in
+            isSavingAlias = false
+            switch result {
+            case .success:
+                cancelAliasEditing()
+            case .failure(let error):
+                aliasError = portToolsAliasSaveError(error)
+                DispatchQueue.main.async { aliasFocused = true }
             }
-            return event
         }
-    }
-
-    private func removeAliasClickMonitor() {
-        guard let monitor = aliasClickMonitor else { return }
-        NSEvent.removeMonitor(monitor)
-        aliasClickMonitor = nil
     }
 }
 
@@ -2189,7 +2292,7 @@ struct InventoryView: View {
     @State private var hoveredApplicationKey: String?
     @State private var footerSearchHovered = false
     @State private var settingsHovered = false
-    @State private var message: (text: String, isError: Bool)?
+    @State private var message: (text: String, isError: Bool, detail: String?)?
     @State private var scrollIndicator = ScrollIndicatorModel()
     @State private var derivation = InventoryDerivation()
     @FocusState private var searchFocused: Bool
@@ -2383,18 +2486,40 @@ struct InventoryView: View {
                         if let error = store.errorMessage {
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                    .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Live scan unavailable").font(.caption.weight(.semibold))
-                                    Text(error).font(.caption2).foregroundStyle(.secondary).lineLimit(3)
+                                    Text(portToolsString(store.document == nil
+                                        ? "Live scan unavailable"
+                                        : "Live scan failed — showing previous snapshot"))
+                                        .font(.caption.weight(.semibold))
+                                    if store.document == nil {
+                                        DisclosureGroup(portToolsString("Technical details")) {
+                                            Text(error).textSelection(.enabled)
+                                        }
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer()
-                                Button("Retry") { store.refresh() }.controlSize(.small)
+                                if store.isRefreshing {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .accessibilityLabel(portToolsString("Retrying live scan…"))
+                                } else {
+                                    Button(portToolsString("Retry")) { store.refresh() }.controlSize(.small)
+                                }
                             }
-                            .padding(12)
-                        } else if store.document == nil {
-                            ProgressView("Checking active Web services…")
-                                .controlSize(.small)
-                                .padding(.vertical, 80)
+                            .padding(8)
+                            .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 4)
+                        }
+                        if store.document == nil {
+                            if store.errorMessage == nil {
+                                ProgressView(portToolsString("Checking active Web services…"))
+                                    .controlSize(.small)
+                                    .padding(.vertical, 80)
+                            }
                         } else if filteredProjects.isEmpty && filteredOtherWebServices.isEmpty && filteredOtherListenerServices.isEmpty {
                             ContentUnavailableView(
                                 query.isEmpty ? "No development Web apps" : "No matching Web apps",
@@ -2512,13 +2637,16 @@ struct InventoryView: View {
         }
         .frame(width: inventoryPanelWidth, height: inventoryPanelHeight)
         .background(PortToolsTheme.panelBase(colorScheme))
+        .accessibilityHidden(evidenceService != nil)
         .overlay {
             if let service = evidenceService {
                 ZStack {
                     PortToolsTheme.panelBase(colorScheme)
                     ServiceDetailView(
                         service: service,
+                        stopPlanLoadingServiceID: store.stopPlanLoadingServiceID,
                         onBack: { hideServiceDetails() },
+                        onReprobe: store.reprobeServiceID == nil ? { reprobe(service) } : nil,
                         onReviewStop: { reviewStop(service) },
                         onClassification: { value in
                             hideServiceDetails()
@@ -2549,12 +2677,20 @@ struct InventoryView: View {
         }
         .overlay(alignment: .bottom) {
             if let message {
-                HStack(spacing: 8) {
-                    Label(message.text, systemImage: message.isError ? "exclamationmark.triangle.fill" : "checkmark")
-                    if message.isError {
-                        Button("Dismiss") { withAnimation { self.message = nil } }
-                            .buttonStyle(.plain)
-                            .font(.caption.weight(.semibold))
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Label(message.text, systemImage: message.isError ? "exclamationmark.triangle.fill" : "checkmark")
+                        if message.isError {
+                            Button("Dismiss") { withAnimation { self.message = nil } }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    if let detail = message.detail {
+                        DisclosureGroup(portToolsString("Technical details")) {
+                            Text(detail).textSelection(.enabled)
+                        }
+                        .font(.caption2)
                     }
                 }
                     .font(.caption)
@@ -2972,6 +3108,7 @@ struct InventoryView: View {
             backgroundServicesExpanded: backgroundServicesExpanded,
             fillsProjectCard: fillsProjectCard,
             isKeyboardSelected: searchVisible && selectedSearchServiceID == service.id,
+            stopPlanLoadingServiceID: store.stopPlanLoadingServiceID,
             onToggleBackgroundServices: onToggleBackgroundServices,
             onRename: {
                 renameTarget = RenameTarget(
@@ -2981,11 +3118,11 @@ struct InventoryView: View {
                 )
             },
             onRenameProject: onRenameProject,
-            onSaveAlias: { alias in
+            onSaveAlias: { alias, completion in
                 store.assignAlias(alias, to: service) { result in
-                    switch result {
-                    case .success(let route): showMessage("Local address ready · \(route.alias).localhost")
-                    case .failure(let error): showError(error.localizedDescription)
+                    completion(result)
+                    if case .success(let route) = result {
+                        showMessage(String(format: portToolsString("Local address ready · %@"), "\(route.alias).localhost"))
                     }
                 }
             },
@@ -2999,12 +3136,12 @@ struct InventoryView: View {
                 }
             },
             onEvidence: { showServiceDetails(service) },
+            onReprobe: store.reprobeServiceID == nil ? { reprobe(service) } : nil,
             onReviewStop: { reviewStop(service) },
             onTogglePin: { updatePreferences(service, ["pinned": !service.preferences.pinned], message: service.preferences.pinned ? "Unpinned" : "Pinned") },
             onIgnore: { updatePreferences(service, ["ignored": true], message: "Moved to Ignored") },
             onClassification: { value in updatePreferences(service, ["classificationOverride": value], message: "Display role updated") },
-            onMessage: showMessage,
-            onError: showError
+            onMessage: showMessage
         )
         .id(service.id)
     }
@@ -3067,15 +3204,37 @@ struct InventoryView: View {
         withAnimation(reduceMotion ? .easeOut(duration: 0.1) : detailNavigationAnimation) {
             evidenceService = nil
         }
+        if searchVisible && isSearching {
+            DispatchQueue.main.async {
+                if evidenceService == nil && searchVisible { searchFocused = true }
+            }
+        }
+    }
+
+    private func reprobe(_ service: ServiceRecord) {
+        showMessage("Checking service…")
+        store.reprobe(service) { result in
+            let showingTarget = evidenceService?.id == service.id &&
+                evidenceService?.process.started == service.process.started
+            switch result {
+            case .success(let updated):
+                if showingTarget { evidenceService = updated }
+                showMessage("Service checked")
+            case .failure(let error):
+                if showingTarget { hideServiceDetails() }
+                showError(portToolsString("Could not re-probe this service. Check the latest inventory."), detail: error.localizedDescription)
+            }
+        }
     }
 
     private func reviewStop(_ service: ServiceRecord) {
+        guard stopReview == nil, forceStopReview == nil, !stopInProgress else { return }
         store.stopPlan(for: service) { result in
             switch result {
             case .success(let plan):
                 stopReview = StopReview(service: service, plan: plan)
             case .failure(let error):
-                showError(error.localizedDescription)
+                showStopError(error.localizedDescription, fallback: "Could not check the stop plan. Try again.")
             }
         }
     }
@@ -3088,21 +3247,21 @@ struct InventoryView: View {
             stopReview = nil
             switch result {
             case .success(let stopResult) where stopResult.success:
-                evidenceService = nil
+                if evidenceService != nil { hideServiceDetails() }
                 showMessage("Service stopped and listener released")
             case .success(let stopResult):
                 if stopResult.forceStopAvailable, let token = stopResult.gracefulAttemptToken {
                     store.forceStopPlan(review.service, gracefulAttemptToken: token) { forceResult in
                         switch forceResult {
                         case .success(let plan): self.forceStopReview = ForceStopReview(service: review.service, plan: plan)
-                        case .failure(let error): self.showError(error.localizedDescription)
+                        case .failure(let error): self.showStopError(error.localizedDescription, fallback: "Could not check the force-stop plan. Try again.")
                         }
                     }
                 } else {
-                    showError(stopResult.reasons.first ?? "Service could not be stopped safely")
+                    showStopError(stopResult.reasons.first)
                 }
             case .failure(let error):
-                showError(error.localizedDescription)
+                showStopError(error.localizedDescription)
             }
         }
     }
@@ -3115,10 +3274,12 @@ struct InventoryView: View {
             forceStopReview = nil
             switch result {
             case .success(let value) where value.success:
-                evidenceService = nil
+                if evidenceService != nil { hideServiceDetails() }
                 showMessage("Service force-stopped and listener released")
-            case .success(let value): showError(value.reasons.first ?? "Force stop could not complete")
-            case .failure(let error): showError(error.localizedDescription)
+            case .success(let value):
+                showStopError(value.reasons.first, fallback: "Force stop could not finish. The port may still be in use.")
+            case .failure(let error):
+                showStopError(error.localizedDescription, fallback: "Force stop could not finish. The port may still be in use.")
             }
         }
     }
@@ -3133,13 +3294,18 @@ struct InventoryView: View {
     }
 
     private func showMessage(_ value: String) {
-        withAnimation { message = (value, false) }
+        withAnimation { message = (value, false, nil) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             withAnimation { if message?.text == value && message?.isError == false { message = nil } }
         }
     }
 
-    private func showError(_ value: String) {
-        withAnimation { message = (value, true) }
+    private func showError(_ value: String, detail: String? = nil) {
+        withAnimation { message = (value, true, detail) }
+    }
+
+    private func showStopError(_ reason: String?, fallback: String = "The service could not be stopped safely.") {
+        let issue = portToolsStopIssue(reason, fallback: fallback)
+        showError(issue.message, detail: issue.detail)
     }
 }

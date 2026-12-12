@@ -420,6 +420,16 @@ struct BundledGoInventoryProvider: InventoryProviding {
         return try JSONDecoder().decode(ScanDocument.self, from: data)
     }
 
+    func reprobe(_ service: ServiceRecord) throws -> ServiceRecord {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "logicalId": service.logicalId, "started": service.process.started ?? ""
+        ])
+        let data = try CoreRuntime.shared.request(
+            method: "POST", path: "/v1/services/\(service.id)/reprobe", body: body
+        )
+        return try JSONDecoder().decode(ServiceRecord.self, from: data)
+    }
+
     func assignAlias(_ alias: String, to service: ServiceRecord) throws -> RouteRecord {
         let body: [String: Any] = [
             "port": service.listener.port,

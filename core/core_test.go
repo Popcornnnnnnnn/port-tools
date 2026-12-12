@@ -1368,3 +1368,453 @@ func TestExtractHTMLTitleIgnoresHTMLComments(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopAppBundleAndSystemServiceDetection(t *testing.T) {
+	bundleCases := []struct {
+		name    string
+		command string
+		want    string
+	}{
+		{
+			name:    "t3 code electron binary",
+			command: "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --require /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/desktop",
+			want:    "T3 Code (Beta)",
+		},
+		{
+			name:    "workbuddy electron host",
+			command: "/Applications/WorkBuddy.app/Contents/MacOS/Electron /Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy --ser",
+			want:    "WorkBuddy",
+		},
+		{
+			name:    "workbuddy unpacked binary",
+			command: "/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/node_modules/@tencent/tencent-docs-ai-engine/bin/darwin-arm64/editor_sdk --",
+			want:    "WorkBuddy",
+		},
+		{
+			name:    "google chrome main",
+			command: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9222",
+			want:    "Google Chrome",
+		},
+		{
+			name:    "google chrome framework helper",
+			command: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/120.0/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper --type=renderer",
+			want:    "Google Chrome",
+		},
+		{
+			name:    "wechat desktop",
+			command: "/Applications/WeChat.app/Contents/MacOS/WeChat",
+			want:    "WeChat",
+		},
+		{
+			name:    "browseros neo",
+			command: "/Applications/BrowserOS neo.app/Contents/MacOS/BrowserOS neo",
+			want:    "BrowserOS neo",
+		},
+		{
+			name:    "token monitor",
+			command: "/Applications/Token Monitor.app/Contents/MacOS/Token Monitor",
+			want:    "Token Monitor",
+		},
+		{
+			name:    "clash verge",
+			command: "/Applications/Clash Verge.app/Contents/MacOS/clash-verge",
+			want:    "Clash Verge",
+		},
+		{
+			name:    "todesk",
+			command: "/Applications/ToDesk.app/Contents/MacOS/ToDesk -AutoRun YES",
+			want:    "ToDesk",
+		},
+		{
+			name:    "homebrew python framework not desktop app",
+			command: "/opt/homebrew/Cellar/python@3.12/3.12.16/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python -u -m webapp",
+			want:    "",
+		},
+		{
+			name:    "xcode developer toolchain not desktop app",
+			command: "/Applications/Xcode.app/Contents/Developer/usr/bin/python3 -m http.server 8000",
+			want:    "",
+		},
+		{
+			name:    "opencode cli resource binary allowed",
+			command: "/Applications/OpenCode.app/Contents/Resources/opencode-cli serve --service",
+			want:    "",
+		},
+		{
+			name:    "node passing chrome app flag",
+			command: "/opt/homebrew/bin/node /tmp/app.js --chrome /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			want:    "",
+		},
+		{
+			name:    "python passing app path after short flag",
+			command: "/opt/homebrew/bin/python3 app.py -c /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			want:    "",
+		},
+		{
+			name:    "next server display command",
+			command: "next-server (v16.3.8)",
+			want:    "",
+		},
+	}
+	for _, tc := range bundleCases {
+		t.Run("bundle_"+tc.name, func(t *testing.T) {
+			if got := desktopAppBundleName(tc.command); got != tc.want {
+				t.Fatalf("desktopAppBundleName(%q) = %q, want %q", tc.command, got, tc.want)
+			}
+		})
+	}
+
+	systemCases := []struct {
+		command string
+		want    bool
+	}{
+		{"/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter", true},
+		{"/System/Library/PrivateFrameworks/AMPSharing.framework/Versions/A/Support/mediasharingd --launchd", true},
+		{"/usr/libexec/foo", true},
+		{"/usr/sbin/httpd -D FOREGROUND", true},
+		{"/sbin/launchd", true},
+		{"/Library/Apple/System/Library/CoreServices/XProtect.app/Contents/MacOS/XProtect", true},
+		{"/opt/homebrew/bin/node server.js", false},
+		{"/usr/bin/ssh -F /dev/null", false},
+	}
+	for _, tc := range systemCases {
+		t.Run("system_"+tc.command, func(t *testing.T) {
+			if got := isSystemServiceCommand(tc.command); got != tc.want {
+				t.Fatalf("isSystemServiceCommand(%q) = %v, want %v", tc.command, got, tc.want)
+			}
+		})
+	}
+
+	dockerCases := []struct {
+		management ManagementRecord
+		want       string
+	}{
+		{ManagementRecord{Source: "docker", ContainerName: "neko-master"}, "docker stop neko-master"},
+		{ManagementRecord{Source: "docker", ContainerName: "/go-music-dl"}, "docker stop go-music-dl"},
+		{ManagementRecord{Source: "docker", ContainerName: "", ContainerID: "abc123def456"}, "docker stop abc123def456"},
+		{ManagementRecord{Source: "docker", ContainerName: "foo; rm -rf /", ContainerID: "bad name"}, ""},
+		{ManagementRecord{Source: "unmanaged", ContainerName: "neko-master"}, ""},
+	}
+	for _, tc := range dockerCases {
+		if got := suggestedDockerStopCommand(tc.management); got != tc.want {
+			t.Fatalf("suggestedDockerStopCommand(%#v) = %q, want %q", tc.management, got, tc.want)
+		}
+	}
+}
+
+func TestBuildStopPlanTwoTierPolicy(t *testing.T) {
+	owner := "developer"
+	otherOwner := "nobody"
+	started := "Mon Nov 29 10:00:00 2026"
+
+	runPlan := func(service ServiceRecord, procs map[int]StopProcessRecord, listeners []discoveredListener) StopPlanRecord {
+		env := stopPlanEnv{
+			currentUser: func() string { return owner },
+			selfPID:     99999,
+			processes:   func() map[int]StopProcessRecord { return procs },
+			enrich: func(p StopProcessRecord) StopProcessRecord {
+				if existing, ok := procs[p.PID]; ok {
+					return existing
+				}
+				return p
+			},
+			listeners: func() ([]discoveredListener, error) { return listeners, nil },
+		}
+		plan, _ := buildStopPlanWithEnv(service, env)
+		return plan
+	}
+
+	baseProc := func(pid, ppid int, name, cmd, procOwner, projRoot string) StopProcessRecord {
+		return StopProcessRecord{
+			PID: pid, ParentPID: pointer(ppid), Name: pointer(name),
+			Owner: pointer(procOwner), Command: pointer(cmd), Started: pointer(started), ProjectRoot: projRoot,
+		}
+	}
+
+	t.Run("project scoped dev server eligible without warning", func(t *testing.T) {
+		cmd := "/opt/homebrew/bin/node /Users/developer/Workspace/demo/server.js"
+		proc := baseProc(100, 1, "node", cmd, owner, "/Users/developer/Workspace/demo")
+		svc := ServiceRecord{
+			ID:       "proj-1",
+			Listener: ListenerRecord{Address: "127.0.0.1", Port: 4322},
+			Process:  ProcessRecord{PID: 100, Name: pointer("node"), Owner: pointer(owner), Command: pointer(cmd), Started: pointer(started)},
+			Project:  &ProjectRecord{Root: "/Users/developer/Workspace/demo", Name: "demo"},
+		}
+		plan := runPlan(svc, map[int]StopProcessRecord{100: proc}, []discoveredListener{{PID: 100, Address: "127.0.0.1", Port: 4322}})
+		if plan.Decision != "eligible" || plan.Scope != "project" || len(plan.Warnings) != 0 {
+			t.Fatalf("project stop plan = %#v", plan)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		procNam string
+		cmd     string
+		port    int
+	}{
+		{"node standalone", "node", "/opt/homebrew/bin/node /Users/developer/demo-tool/cli/index.js", 3100},
+		{"homebrew python standalone", "Python", "/opt/homebrew/Cellar/python@3.12/3.12.16/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python -u -m webapp", 18765},
+		{"next-server standalone", "node", "next-server (v16.3.8)", 9999},
+		{"opencode-cli standalone", "opencode-cli", "/Applications/OpenCode.app/Contents/Resources/opencode-cli serve --service", 49374},
+	} {
+		t.Run("standalone_"+tc.name, func(t *testing.T) {
+			root := baseProc(200, 1, tc.procNam, tc.cmd, owner, "")
+			childCmd := "/opt/homebrew/bin/node /tmp/worker.js"
+			child := baseProc(201, 200, "node", childCmd, owner, "")
+			svc := ServiceRecord{
+				ID:       "standalone-" + tc.name,
+				Listener: ListenerRecord{Address: "127.0.0.1", Port: tc.port},
+				Process:  ProcessRecord{PID: 200, Name: pointer(tc.procNam), Owner: pointer(owner), Command: pointer(tc.cmd), Started: pointer(started)},
+			}
+			plan := runPlan(svc, map[int]StopProcessRecord{200: root, 201: child}, []discoveredListener{{PID: 200, Address: "127.0.0.1", Port: tc.port}})
+			if plan.Decision != "eligible" || plan.Scope != "standalone" || len(plan.Warnings) != 1 || plan.Warnings[0] != standaloneStopWarning {
+				t.Fatalf("standalone stop plan = %#v", plan)
+			}
+			if len(plan.GracefulPlan.PIDs) != 2 || plan.GracefulPlan.PIDs[0] != 201 || plan.GracefulPlan.PIDs[1] != 200 {
+				t.Fatalf("standalone graceful PIDs = %v, want [201 200]", plan.GracefulPlan.PIDs)
+			}
+		})
+	}
+
+	t.Run("standalone excludes cross-owner, git project, desktop app, and self PIDs", func(t *testing.T) {
+		rootCmd := "/opt/homebrew/bin/node /Users/developer/bin/supervisor.js"
+		procs := map[int]StopProcessRecord{
+			300:   baseProc(300, 1, "node", rootCmd, owner, ""),
+			301:   baseProc(301, 300, "node", "/opt/homebrew/bin/node /tmp/w.js", otherOwner, ""),
+			302:   baseProc(302, 300, "node", "/opt/homebrew/bin/node /Users/developer/repo/app.js", owner, "/Users/developer/repo"),
+			303:   baseProc(303, 300, "Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", owner, ""),
+			99999: baseProc(99999, 300, "port-tools-core", "/tmp/port-tools-core serve", owner, ""),
+		}
+		svc := ServiceRecord{
+			ID:       "standalone-exclusions",
+			Listener: ListenerRecord{Address: "127.0.0.1", Port: 7777},
+			Process:  ProcessRecord{PID: 300, Name: pointer("node"), Owner: pointer(owner), Command: pointer(rootCmd), Started: pointer(started)},
+		}
+		plan := runPlan(svc, procs, []discoveredListener{{PID: 300, Address: "127.0.0.1", Port: 7777}})
+		if plan.Decision != "eligible" || len(plan.GracefulPlan.PIDs) != 1 || plan.GracefulPlan.PIDs[0] != 300 {
+			t.Fatalf("unexpected stop plan with exclusions: %#v", plan)
+		}
+		if len(plan.Exclusions) != 4 {
+			t.Fatalf("exclusions count = %d, want 4: %#v", len(plan.Exclusions), plan.Exclusions)
+		}
+	})
+
+	for _, tc := range []struct {
+		name        string
+		procName    string
+		cmd         string
+		mgmt        ManagementRecord
+		pid         int
+		wantReason  string
+		wantSuggest string
+	}{
+		{
+			name:       "desktop app T3 Code",
+			procName:   "T3 Code (Beta)",
+			cmd:        "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) --require /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/desktop",
+			mgmt:       ManagementRecord{Source: "unmanaged"},
+			pid:        401,
+			wantReason: "target belongs to desktop application: T3 Code (Beta)",
+		},
+		{
+			name:       "desktop app WorkBuddy Electron",
+			procName:   "Electron",
+			cmd:        "/Applications/WorkBuddy.app/Contents/MacOS/Electron /Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy",
+			mgmt:       ManagementRecord{Source: "unmanaged"},
+			pid:        402,
+			wantReason: "target belongs to desktop application: WorkBuddy",
+		},
+		{
+			name:       "macOS system service ControlCenter",
+			procName:   "ControlCenter",
+			cmd:        "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+			mgmt:       ManagementRecord{Source: "unmanaged"},
+			pid:        403,
+			wantReason: "target is a macOS system service",
+		},
+		{
+			name:        "docker container with suggested command",
+			procName:    "OrbStack Helper",
+			cmd:         "/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/OrbStack Helper vmgr",
+			mgmt:        ManagementRecord{Source: "docker", ContainerName: "neko-master"},
+			pid:         404,
+			wantReason:  "Docker-published services must be managed through the container, not its daemon",
+			wantSuggest: "docker stop neko-master",
+		},
+		{
+			name:       "shared runtime portless helper",
+			procName:   "port-tools-portless-helper",
+			cmd:        "/Library/PrivilegedHelperTools/port-tools-portless-helper",
+			mgmt:       ManagementRecord{Source: "unmanaged"},
+			pid:        405,
+			wantReason: "target appears to be a shared or system runtime: port-tools-portless-helper",
+		},
+		{
+			name:       "self PID refused",
+			procName:   "node",
+			cmd:        "/opt/homebrew/bin/node /tmp/demo.js",
+			mgmt:       ManagementRecord{Source: "unmanaged"},
+			pid:        99999,
+			wantReason: "Port Tools cannot stop its own core process",
+		},
+		{
+			name:       "empty standalone command refused",
+			procName:   "unknown",
+			cmd:        "   ",
+			mgmt:       ManagementRecord{Source: "unmanaged"},
+			pid:        406,
+			wantReason: "target command could not be verified without Git-project ownership",
+		},
+	} {
+		t.Run("refused_"+tc.name, func(t *testing.T) {
+			proc := baseProc(tc.pid, 1, tc.procName, tc.cmd, owner, "")
+			svc := ServiceRecord{
+				ID:         "refused-" + tc.name,
+				Listener:   ListenerRecord{Address: "127.0.0.1", Port: 5000 + tc.pid%1000},
+				Process:    ProcessRecord{PID: tc.pid, Name: pointer(tc.procName), Owner: pointer(owner), Command: pointer(tc.cmd), Started: pointer(started)},
+				Management: tc.mgmt,
+			}
+			plan := runPlan(svc, map[int]StopProcessRecord{tc.pid: proc}, []discoveredListener{{PID: tc.pid, Address: "127.0.0.1", Port: svc.Listener.Port}})
+			if plan.Decision != "refused" || plan.Scope != "" || len(plan.Warnings) != 0 || len(plan.GracefulPlan.PIDs) != 0 {
+				t.Fatalf("expected refused plan, got %#v", plan)
+			}
+			found := false
+			for _, reason := range plan.Reasons {
+				if reason == tc.wantReason {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("reasons %v did not contain %q", plan.Reasons, tc.wantReason)
+			}
+			if plan.SuggestedCommand != tc.wantSuggest {
+				t.Fatalf("suggestedCommand = %q, want %q", plan.SuggestedCommand, tc.wantSuggest)
+			}
+		})
+	}
+}
+
+func TestStandaloneServiceStopPlanAndGracefulStop(t *testing.T) {
+	standaloneDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	helperCmd := exec.Command(os.Args[0], "-test.run=^TestHelperHTTPProcess$")
+	helperCmd.Dir = standaloneDir
+	helperCmd.Env = append(os.Environ(), "GO_WANT_HELPER_HTTP_PROCESS=1")
+	stdout, err := helperCmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := helperCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if helperCmd.Process != nil {
+			_ = helperCmd.Process.Kill()
+		}
+		_ = helperCmd.Wait()
+	})
+
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "PORT=") {
+		t.Fatalf("failed reading helper port line %q: %v", line, err)
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "PORT=")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	document, err := scanServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target *ServiceRecord
+	for index := range document.Services {
+		svc := &document.Services[index]
+		if svc.Listener.Port == port && svc.Process.PID == helperCmd.Process.Pid {
+			target = svc
+			break
+		}
+	}
+	if target == nil {
+		t.Fatalf("standalone helper on port %d (pid %d) was not discovered by scanServices", port, helperCmd.Process.Pid)
+	}
+	if target.Project != nil {
+		t.Fatalf("expected standalone helper to have nil Project, got %#v", target.Project)
+	}
+
+	manager := newStopManager()
+	manager.scan = func() (ScanDocument, error) {
+		return ScanDocument{Services: []ServiceRecord{*target}}, nil
+	}
+	plan, err := manager.createPlan(target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Decision != "eligible" || plan.Scope != "standalone" || len(plan.Warnings) == 0 || plan.PlanToken == "" {
+		t.Fatalf("unexpected standalone stop plan: %#v", plan)
+	}
+	result, err := manager.gracefulStop(target.ID, plan.PlanToken, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Success || !result.SignalSent || !result.ListenersReleased {
+		t.Fatalf("standalone gracefulStop failed: %#v", result)
+	}
+	if waitErr := helperCmd.Wait(); waitErr == nil {
+		t.Log("helper exited cleanly")
+	}
+}
+
+func TestRefuseAmbiguousProjectAndDescendants(t *testing.T) {
+	base := t.TempDir()
+	a := makeGitFixture(t, filepath.Join(base, "a"))
+	b := makeGitFixture(t, filepath.Join(base, "b"))
+	listener := discoveredListener{PID: 100, ProcessName: "node", Owner: "fixture", Address: "127.0.0.1", Port: 7777}
+	process, project, app, evidence, candidates := buildProcessMetadata(listener, rawProcessInfo{CWD: base, Command: "node " + a + " " + b, Started: "Mon Nov 29 10:00:00 2026"})
+	if evidence != "ambiguous-command-path" || len(candidates) != 2 {
+		t.Fatal("expected two Git roots")
+	}
+	service := ServiceRecord{ID: "ambiguous", Listener: ListenerRecord{Address: listener.Address, Port: listener.Port}, Process: process, Project: project, Application: app, ProjectEvidence: evidence, ProjectCandidates: candidates}
+	root := StopProcessRecord{PID: 100, Owner: process.Owner, Started: process.Started, Command: process.Command, Name: process.Name}
+	procs := map[int]StopProcessRecord{100: root}
+	env := stopPlanEnv{currentUser: func() string { return "fixture" }, selfPID: 300, processes: func() map[int]StopProcessRecord { return procs }, enrich: func(p StopProcessRecord) StopProcessRecord { return p }, listeners: func() ([]discoveredListener, error) { return []discoveredListener{listener}, nil }}
+	plan, _ := buildStopPlanWithEnv(service, env)
+	if plan.Decision != "refused" || len(plan.GracefulPlan.PIDs) != 0 || plan.Scope != "" {
+		t.Fatal("ambiguous target was treated as standalone")
+	}
+	service.ProjectCandidates = nil
+	service.ProjectEvidence = ""
+	root.AmbiguousProject = true
+	procs[100] = root
+	plan, _ = buildStopPlanWithEnv(service, env)
+	if plan.Decision != "refused" {
+		t.Fatal("fresh ambiguity was ignored")
+	}
+	root.AmbiguousProject = false
+	procs[100] = root
+	child := root
+	child.PID = 101
+	child.ParentPID = pointer(100)
+	child.AmbiguousProject = true
+	procs[101] = child
+	plan, _ = buildStopPlanWithEnv(service, env)
+	if len(plan.Exclusions) != 1 || len(plan.GracefulPlan.PIDs) != 1 || plan.GracefulPlan.PIDs[0] != 100 {
+		t.Fatal("ambiguous descendant was included")
+	}
+}
+
+func TestForceReviewUsesSignalOrder(t *testing.T) {
+	plan := StopPlanRecord{RootProcess: StopProcessRecord{PID: 1}, Descendants: []StopProcessRecord{{PID: 2}, {PID: 3}}, GracefulPlan: GracefulStopPlan{PIDs: []int{3, 2, 1}}}
+	shown := forceReviewProcesses(plan)
+	if len(shown) != 3 {
+		t.Fatal("wrong process count")
+	}
+	for i, pid := range plan.GracefulPlan.PIDs {
+		if pid != shown[i].PID {
+			t.Fatal("display order differs from signal order")
+		}
+	}
+}

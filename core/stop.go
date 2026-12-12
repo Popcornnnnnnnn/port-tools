@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,20 +20,27 @@ import (
 
 var sharedRuntimeHints = []string{
 	"com.docker.backend", "docker daemon", "dockerd", "launchd",
-	"orbstack helper", "port-tools-core",
+	"orbstack helper", "port-tools-core", "port-tools-portless-helper",
+	"colima", "limactl", "podman machine",
 }
 
+var (
+	dockerContainerTargetPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	hyphenFlagPattern            = regexp.MustCompile(` -[A-Za-z]`)
+)
+
 type StopProcessRecord struct {
-	PID             int     `json:"pid"`
-	ParentPID       *int    `json:"parentPid,omitempty"`
-	Name            *string `json:"name,omitempty"`
-	Owner           *string `json:"owner,omitempty"`
-	Command         *string `json:"command,omitempty"`
-	CWD             *string `json:"cwd,omitempty"`
-	Started         *string `json:"started,omitempty"`
-	ProjectRoot     string  `json:"projectRoot,omitempty"`
-	ApplicationRoot string  `json:"applicationRoot,omitempty"`
-	Reason          string  `json:"reason,omitempty"`
+	PID              int     `json:"pid"`
+	ParentPID        *int    `json:"parentPid,omitempty"`
+	Name             *string `json:"name,omitempty"`
+	Owner            *string `json:"owner,omitempty"`
+	Command          *string `json:"command,omitempty"`
+	CWD              *string `json:"cwd,omitempty"`
+	Started          *string `json:"started,omitempty"`
+	ProjectRoot      string  `json:"projectRoot,omitempty"`
+	ApplicationRoot  string  `json:"applicationRoot,omitempty"`
+	Reason           string  `json:"reason,omitempty"`
+	AmbiguousProject bool    `json:"ambiguousProject,omitempty"`
 }
 
 type StopListenerTarget struct {
@@ -60,22 +68,26 @@ type StopServiceSummary struct {
 	ProjectRoot      string         `json:"projectRoot,omitempty"`
 	ApplicationRoot  string         `json:"applicationRoot,omitempty"`
 	ManagementSource string         `json:"managementSource"`
+	ContainerName    string         `json:"containerName,omitempty"`
 }
 
 type StopPlanRecord struct {
-	SchemaVersion int                 `json:"schemaVersion"`
-	Mode          string              `json:"mode"`
-	SignalSent    bool                `json:"signalSent"`
-	Decision      string              `json:"decision"`
-	Reasons       []string            `json:"reasons"`
-	Service       StopServiceSummary  `json:"service"`
-	RootProcess   StopProcessRecord   `json:"rootProcess"`
-	Descendants   []StopProcessRecord `json:"descendants"`
-	Exclusions    []StopProcessRecord `json:"exclusions"`
-	GracefulPlan  GracefulStopPlan    `json:"gracefulPlan"`
-	ForcePlan     ForceStopPlan       `json:"forcePlan"`
-	PlanToken     string              `json:"planToken,omitempty"`
-	ExpiresAt     string              `json:"expiresAt,omitempty"`
+	SchemaVersion    int                 `json:"schemaVersion"`
+	Mode             string              `json:"mode"`
+	SignalSent       bool                `json:"signalSent"`
+	Decision         string              `json:"decision"`
+	Scope            string              `json:"scope,omitempty"`
+	Reasons          []string            `json:"reasons"`
+	Warnings         []string            `json:"warnings,omitempty"`
+	SuggestedCommand string              `json:"suggestedCommand,omitempty"`
+	Service          StopServiceSummary  `json:"service"`
+	RootProcess      StopProcessRecord   `json:"rootProcess"`
+	Descendants      []StopProcessRecord `json:"descendants"`
+	Exclusions       []StopProcessRecord `json:"exclusions"`
+	GracefulPlan     GracefulStopPlan    `json:"gracefulPlan"`
+	ForcePlan        ForceStopPlan       `json:"forcePlan"`
+	PlanToken        string              `json:"planToken,omitempty"`
+	ExpiresAt        string              `json:"expiresAt,omitempty"`
 }
 
 type GracefulStopResult struct {
@@ -230,7 +242,8 @@ func enrichStopProcess(process StopProcessRecord) StopProcessRecord {
 	if process.Owner != nil {
 		listener.Owner = *process.Owner
 	}
-	metadata, project, application, _, _ := processMetadata(listener)
+	metadata, project, application, evidence, candidates := processMetadata(listener)
+	process.AmbiguousProject = evidence == "ambiguous-command-path" || len(candidates) > 1
 	process.ParentPID = metadata.ParentPID
 	process.Name = metadata.Name
 	process.Owner = metadata.Owner
@@ -264,7 +277,110 @@ func valueOrEmpty(value *string) string {
 	return *value
 }
 
+const standaloneStopWarning = "target is a standalone process not linked to a Git repository; verify the command before stopping"
+
+type stopPlanEnv struct {
+	currentUser func() string
+	selfPID     int
+	processes   func() map[int]StopProcessRecord
+	enrich      func(StopProcessRecord) StopProcessRecord
+	listeners   func() ([]discoveredListener, error)
+}
+
+func defaultStopPlanEnv() stopPlanEnv {
+	return stopPlanEnv{
+		currentUser: func() string { return runText("/usr/bin/id", "-un") },
+		selfPID:     os.Getpid(),
+		processes:   basicProcessSnapshot,
+		enrich:      enrichStopProcess,
+		listeners:   discoverListeners,
+	}
+}
+
+func isSystemServiceCommand(command string) bool {
+	trimmed := strings.TrimLeft(strings.TrimSpace(command), `"'`)
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range []string{"/system/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/library/apple/"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// desktopAppBundleName identifies processes launched directly as macOS GUI
+// desktop apps while ignoring Homebrew/framework runtimes and CLI arguments.
+func desktopAppBundleName(command string) string {
+	cmd := strings.TrimSpace(command)
+	if !strings.HasPrefix(cmd, "/") {
+		return ""
+	}
+	lower := strings.ToLower(cmd)
+	const marker = ".app/contents/"
+	idx := strings.Index(lower, marker)
+	if idx < 0 {
+		return ""
+	}
+	prefix := cmd[:idx]
+	afterContents := cmd[idx+len(marker):]
+	if strings.Contains(prefix, " /") ||
+		strings.Contains(prefix, "\t") ||
+		strings.Contains(prefix, "'") ||
+		strings.Contains(prefix, `"`) ||
+		strings.Contains(prefix, " --") ||
+		hyphenFlagPattern.MatchString(prefix) {
+		return ""
+	}
+	if strings.Contains(strings.ToLower(prefix), ".framework/") {
+		return ""
+	}
+	afterLower := strings.ToLower(afterContents)
+	matched := strings.HasPrefix(afterLower, "macos/") ||
+		strings.HasPrefix(afterLower, "resources/app.asar.unpacked/") ||
+		(strings.HasPrefix(afterLower, "frameworks/") && strings.Contains(afterLower, ".app/contents/macos/"))
+	if !matched {
+		return ""
+	}
+	base := filepath.Base(prefix)
+	if base == "" || base == "." || base == "/" {
+		return ""
+	}
+	return base
+}
+
+func suggestedDockerStopCommand(management ManagementRecord) string {
+	if management.Source != "docker" {
+		return ""
+	}
+	containerName := strings.TrimPrefix(strings.TrimSpace(management.ContainerName), "/")
+	containerID := strings.TrimSpace(management.ContainerID)
+	for _, candidate := range []string{containerName, containerID} {
+		if candidate != "" && dockerContainerTargetPattern.MatchString(candidate) {
+			return "docker stop " + candidate
+		}
+	}
+	return ""
+}
+
+func processIdentityCommands(name, cmd *string) (string, string) {
+	rawCmd := valueOrEmpty(cmd)
+	return strings.ToLower(valueOrEmpty(name) + " " + rawCmd), rawCmd
+}
+
+func appendUniqueReason(reasons []string, reason string) []string {
+	for _, existing := range reasons {
+		if existing == reason {
+			return reasons
+		}
+	}
+	return append(reasons, reason)
+}
+
 func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
+	return buildStopPlanWithEnv(service, defaultStopPlanEnv())
+}
+
+func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecord, string) {
 	projectRoot := ""
 	if service.Project != nil {
 		projectRoot = service.Project.Root
@@ -274,6 +390,10 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 		applicationRoot = service.Application.Root
 	}
 	managementSource := stopManagementSource(service)
+	containerName := ""
+	if managementSource == "docker" {
+		containerName = strings.TrimPrefix(strings.TrimSpace(service.Management.ContainerName), "/")
+	}
 	plan := StopPlanRecord{
 		SchemaVersion: 1,
 		Mode:          "dry-run",
@@ -281,7 +401,7 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 		Reasons:       []string{},
 		Service: StopServiceSummary{
 			ID: service.ID, Listener: service.Listener, ProjectRoot: projectRoot,
-			ApplicationRoot: applicationRoot, ManagementSource: managementSource,
+			ApplicationRoot: applicationRoot, ManagementSource: managementSource, ContainerName: containerName,
 		},
 		Descendants:  []StopProcessRecord{},
 		Exclusions:   []StopProcessRecord{},
@@ -289,37 +409,71 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 		ForcePlan:    ForceStopPlan{Signal: "SIGKILL", AllowedInThisAction: false, RequiresSeparateExplicitAction: true},
 	}
 
-	currentUser := runText("/usr/bin/id", "-un")
-	processes := basicProcessSnapshot()
+	currentUser := env.currentUser()
+	processes := env.processes()
 	root, exists := processes[service.Process.PID]
 	if exists {
-		root = enrichStopProcess(root)
+		root = env.enrich(root)
 	}
 	plan.RootProcess = root
 	if service.Process.Owner == nil || *service.Process.Owner != currentUser {
-		plan.Reasons = append(plan.Reasons, "target is not owned by the current user")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target is not owned by the current user")
 	}
 	if !exists {
-		plan.Reasons = append(plan.Reasons, "target PID no longer exists")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target PID no longer exists")
 	} else if root.Owner == nil || *root.Owner != currentUser {
-		plan.Reasons = append(plan.Reasons, "current PID owner does not match the scanned owner")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "current PID owner does not match the scanned owner")
 	} else if service.Process.Started != nil && valueOrEmpty(root.Started) != *service.Process.Started {
-		plan.Reasons = append(plan.Reasons, "PID identity changed since the service was scanned")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "PID identity changed since the service was scanned")
 	} else if service.Process.Command != nil && valueOrEmpty(root.Command) != *service.Process.Command {
-		plan.Reasons = append(plan.Reasons, "process command changed since the service was scanned")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "process command changed since the service was scanned")
 	}
 	if managementSource == "docker" {
-		plan.Reasons = append(plan.Reasons, "Docker-published services must be managed through the container, not its daemon")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "Docker-published services must be managed through the container, not its daemon")
+		plan.SuggestedCommand = suggestedDockerStopCommand(service.Management)
 	}
-	if projectRoot == "" {
-		plan.Reasons = append(plan.Reasons, "target has no unambiguous Git-project ownership evidence")
+
+	scannedIdentity, scannedCmd := processIdentityCommands(service.Process.Name, service.Process.Command)
+	freshIdentity, freshCmd := "", ""
+	if exists {
+		freshIdentity, freshCmd = processIdentityCommands(root.Name, root.Command)
 	}
-	identity := strings.ToLower(valueOrEmpty(service.Process.Name) + " " + valueOrEmpty(service.Process.Command))
-	if hint, shared := stringContainsAny(identity, sharedRuntimeHints); shared {
-		plan.Reasons = append(plan.Reasons, "target appears to be a shared or system runtime: "+hint)
+	isSystemService := isSystemServiceCommand(scannedCmd) || (exists && isSystemServiceCommand(freshCmd))
+	if isSystemService {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target is a macOS system service")
 	}
-	if service.Process.PID == os.Getpid() {
-		plan.Reasons = append(plan.Reasons, "Port Tools cannot stop its own core process")
+	for _, identity := range []string{scannedIdentity, freshIdentity} {
+		if identity == "" {
+			continue
+		}
+		if hint, shared := stringContainsAny(identity, sharedRuntimeHints); shared {
+			plan.Reasons = appendUniqueReason(plan.Reasons, "target appears to be a shared or system runtime: "+hint)
+			break
+		}
+	}
+	if managementSource != "docker" && !isSystemService {
+		appName := ""
+		if exists {
+			appName = desktopAppBundleName(freshCmd)
+		}
+		if appName == "" {
+			appName = desktopAppBundleName(scannedCmd)
+		}
+		if appName != "" {
+			plan.Reasons = appendUniqueReason(plan.Reasons, "target belongs to desktop application: "+appName)
+		}
+	}
+	if service.ProjectEvidence == "ambiguous-command-path" || len(service.ProjectCandidates) > 1 || root.AmbiguousProject {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target matches multiple Git projects")
+	}
+	if exists && (valueOrEmpty(root.Started) == "" || root.ProjectRoot != projectRoot || root.ApplicationRoot != applicationRoot) {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target process tree changed during final revalidation")
+	}
+	if projectRoot == "" && strings.TrimSpace(freshCmd) == "" {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target command could not be verified without Git-project ownership")
+	}
+	if service.Process.PID == env.selfPID {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "Port Tools cannot stop its own core process")
 	}
 
 	descendants := descendantPIDs(service.Process.PID, processes)
@@ -330,10 +484,18 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 		included = append(included, root)
 	}
 	for _, pid := range descendants {
-		child := enrichStopProcess(processes[pid])
+		child := env.enrich(processes[pid])
+		childIdentity, childCmd := processIdentityCommands(child.Name, child.Command)
+		_, childShared := stringContainsAny(childIdentity, sharedRuntimeHints)
 		reason := ""
 		if child.Owner == nil || *child.Owner != currentUser {
 			reason = "different owner"
+		} else if child.PID == env.selfPID {
+			reason = "Port Tools core process"
+		} else if isSystemServiceCommand(childCmd) || childShared || desktopAppBundleName(childCmd) != "" {
+			reason = "shared, system, or desktop application process"
+		} else if child.AmbiguousProject || valueOrEmpty(child.Started) == "" || strings.TrimSpace(childCmd) == "" {
+			reason = "process identity or project ownership not established"
 		} else if child.ProjectRoot != projectRoot {
 			reason = "same-project ownership not established"
 		} else if applicationRoot != "" && child.ApplicationRoot != applicationRoot {
@@ -352,7 +514,7 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 	for _, process := range included {
 		includedPIDs[process.PID] = true
 	}
-	if listeners, err := discoverListeners(); err == nil {
+	if listeners, err := env.listeners(); err == nil {
 		for _, listener := range listeners {
 			if includedPIDs[listener.PID] {
 				plan.GracefulPlan.VerifyListenersReleased = append(plan.GracefulPlan.VerifyListenersReleased, StopListenerTarget{
@@ -369,7 +531,7 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 		}
 	}
 	if !targetListenerPresent {
-		plan.Reasons = append(plan.Reasons, "target listener changed before the stop plan was created")
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target listener changed before the stop plan was created")
 	}
 	sort.Slice(plan.GracefulPlan.VerifyListenersReleased, func(left, right int) bool {
 		leftTarget := plan.GracefulPlan.VerifyListenersReleased[left]
@@ -392,17 +554,25 @@ func buildStopPlan(service ServiceRecord) (StopPlanRecord, string) {
 	}
 	if len(plan.Reasons) > 0 {
 		plan.Decision = "refused"
+		plan.Scope = ""
+		plan.Warnings = nil
 		plan.GracefulPlan.PIDs = []int{}
+	} else if projectRoot != "" {
+		plan.Scope = "project"
+	} else {
+		plan.Scope = "standalone"
+		plan.Warnings = []string{standaloneStopWarning}
 	}
 
 	fingerprintValue := struct {
+		Scope       string
 		Service     StopServiceSummary
 		Root        StopProcessRecord
 		Descendants []StopProcessRecord
 		Exclusions  []StopProcessRecord
 		PIDs        []int
 		Listeners   []StopListenerTarget
-	}{plan.Service, plan.RootProcess, plan.Descendants, plan.Exclusions, plan.GracefulPlan.PIDs, plan.GracefulPlan.VerifyListenersReleased}
+	}{plan.Scope, plan.Service, plan.RootProcess, plan.Descendants, plan.Exclusions, plan.GracefulPlan.PIDs, plan.GracefulPlan.VerifyListenersReleased}
 	encoded, _ := json.Marshal(fingerprintValue)
 	digest := sha256.Sum256(encoded)
 	return plan, hex.EncodeToString(digest[:])
@@ -519,7 +689,7 @@ func (manager *stopManager) gracefulStop(serviceID, token string, timeoutSeconds
 	result.RemainingListeners = remaining
 	result.ListenersReleased = len(remaining) == 0
 	result.Success = result.Decision == "eligible" && result.ListenersReleased
-	if result.Decision == "eligible" && !result.ListenersReleased {
+	if result.Decision == "eligible" && result.SignalSent && !result.ListenersReleased {
 		attemptTokenBytes := make([]byte, 32)
 		if _, err := rand.Read(attemptTokenBytes); err == nil {
 			attemptToken := hex.EncodeToString(attemptTokenBytes)
@@ -546,15 +716,17 @@ func randomStopToken() (string, error) {
 	return hex.EncodeToString(value), nil
 }
 
-func sameStopRootIdentity(original, current StopPlanRecord) bool {
-	return original.Service.ID == current.Service.ID &&
-		original.Service.Listener == current.Service.Listener &&
-		original.Service.ProjectRoot == current.Service.ProjectRoot &&
-		original.Service.ApplicationRoot == current.Service.ApplicationRoot &&
-		original.RootProcess.PID == current.RootProcess.PID &&
-		valueOrEmpty(original.RootProcess.Started) == valueOrEmpty(current.RootProcess.Started) &&
-		valueOrEmpty(original.RootProcess.Command) == valueOrEmpty(current.RootProcess.Command) &&
-		valueOrEmpty(original.RootProcess.Owner) == valueOrEmpty(current.RootProcess.Owner)
+// The confirmation sheet must list the same PIDs in the same order as the signal loop.
+func forceReviewProcesses(plan StopPlanRecord) []StopProcessRecord {
+	byPID := map[int]StopProcessRecord{plan.RootProcess.PID: plan.RootProcess}
+	for _, child := range plan.Descendants {
+		byPID[child.PID] = child
+	}
+	processes := make([]StopProcessRecord, 0, len(plan.GracefulPlan.PIDs))
+	for _, pid := range plan.GracefulPlan.PIDs {
+		processes = append(processes, byPID[pid])
+	}
+	return processes
 }
 
 func (manager *stopManager) createForcePlan(serviceID, gracefulAttemptToken string) (ForceStopPlanRecord, error) {
@@ -574,7 +746,7 @@ func (manager *stopManager) createForcePlan(serviceID, gracefulAttemptToken stri
 		Decision:                   "eligible",
 		Reasons:                    []string{},
 		Service:                    attempt.Plan.Service,
-		Processes:                  append(append([]StopProcessRecord{}, attempt.Plan.Descendants...), attempt.Plan.RootProcess),
+		Processes:                  forceReviewProcesses(attempt.Plan),
 		VerifyListenersReleased:    append([]StopListenerTarget(nil), attempt.Plan.GracefulPlan.VerifyListenersReleased...),
 		RequiresSecondConfirmation: true,
 	}
@@ -601,7 +773,7 @@ func (manager *stopManager) createForcePlan(serviceID, gracefulAttemptToken stri
 		return record, nil
 	}
 	confirmation, fingerprint := buildStopPlan(service)
-	if confirmation.Decision != "eligible" || !sameStopRootIdentity(attempt.Plan, confirmation) {
+	if confirmation.Decision != "eligible" || fingerprint != attempt.Fingerprint {
 		record.Decision = "refused"
 		record.Reasons = append(record.Reasons, "target process tree changed after graceful stop")
 		return record, nil

@@ -139,6 +139,7 @@ struct StopProcessRecord: Codable, Sendable {
     let name: String?
     let owner: String?
     let command: String?
+    let cwd: String?
     let projectRoot: String?
     let applicationRoot: String?
     let reason: String?
@@ -159,7 +160,10 @@ struct GracefulStopPlan: Codable, Sendable {
 
 struct StopPlanRecord: Codable, Sendable {
     let decision: String
+    let scope: String?
     let reasons: [String]
+    let warnings: [String]?
+    let suggestedCommand: String?
     let rootProcess: StopProcessRecord
     let descendants: [StopProcessRecord]
     let exclusions: [StopProcessRecord]
@@ -239,6 +243,7 @@ enum CoreError: LocalizedError {
 
 protocol InventoryProviding: Sendable {
     func scan() throws -> ScanDocument
+    func reprobe(_ service: ServiceRecord) throws -> ServiceRecord
     func assignAlias(_ alias: String, to service: ServiceRecord) throws -> RouteRecord
     func removeAlias(_ alias: String) throws
     func stopPlan(for service: ServiceRecord) throws -> StopPlanRecord
