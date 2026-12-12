@@ -1417,6 +1417,11 @@ func TestDesktopAppBundleAndSystemServiceDetection(t *testing.T) {
 			want:    "Token Monitor",
 		},
 		{
+			name:    "bundle with dash in display name",
+			command: "/Applications/Studio -X.app/Contents/MacOS/Studio -X",
+			want:    "Studio -X",
+		},
+		{
 			name:    "clash verge",
 			command: "/Applications/Clash Verge.app/Contents/MacOS/clash-verge",
 			want:    "Clash Verge",
@@ -1531,6 +1536,15 @@ func TestBuildStopPlanTwoTierPolicy(t *testing.T) {
 			Owner: pointer(procOwner), Command: pointer(cmd), Started: pointer(started), ProjectRoot: projRoot,
 		}
 	}
+
+	t.Run("Docker host project differs from container", func(t *testing.T) {
+		proc := baseProc(105, 1, "backend", "/tools/backend", owner, "/host")
+		svc := ServiceRecord{ID: "docker", Listener: ListenerRecord{Address: "127.0.0.1", Port: 4301}, Process: ProcessRecord{PID: 105, Owner: proc.Owner, Name: proc.Name, Command: proc.Command, Started: proc.Started}, Management: ManagementRecord{Source: "docker", ContainerName: "demo"}}
+		plan := runPlan(svc, map[int]StopProcessRecord{105: proc}, []discoveredListener{{PID: 105, Address: "127.0.0.1", Port: 4301}})
+		if plan.Decision != "refused" || len(plan.Reasons) != 1 || plan.SuggestedCommand != "docker stop demo" {
+			t.Fatalf("unexpected Docker reasons: %v", plan.Reasons)
+		}
+	})
 
 	t.Run("project scoped dev server eligible without warning", func(t *testing.T) {
 		cmd := "/opt/homebrew/bin/node /Users/developer/Workspace/demo/server.js"
@@ -1697,9 +1711,9 @@ func TestBuildStopPlanTwoTierPolicy(t *testing.T) {
 }
 
 func TestStandaloneServiceStopPlanAndGracefulStop(t *testing.T) {
-	// serveCore keeps a proxy listener open throughout stop verification. On a
-	// clean runner the fixture may otherwise be the last listener, and empty
-	// lsof output cannot be distinguished from a failed inventory scan.
+	// Mirror the proxy that serveCore keeps open. On an otherwise idle runner
+	// stopping the last listener leaves empty lsof output, which verification
+	// conservatively treats as an unavailable inventory.
 	proxy, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -1788,7 +1802,10 @@ func TestStandaloneServiceStopPlanAndGracefulStop(t *testing.T) {
 		t.Fatal("the unrelated proxy listener must survive the stop")
 	}
 	waitErr := helperCmd.Wait()
-	if helperCmd.ProcessState == nil || helperCmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+	if helperCmd.ProcessState == nil {
+		t.Fatalf("fixture exit state unavailable: %v", waitErr)
+	}
+	if status, ok := helperCmd.ProcessState.Sys().(syscall.WaitStatus); !ok || status.Signal() != syscall.SIGTERM {
 		t.Fatalf("expected fixture to exit on SIGTERM, got %v", waitErr)
 	}
 }
@@ -1840,6 +1857,20 @@ func TestForceReviewUsesSignalOrder(t *testing.T) {
 	for i, pid := range plan.GracefulPlan.PIDs {
 		if pid != shown[i].PID {
 			t.Fatal("display order differs from signal order")
+		}
+	}
+}
+
+func TestSharedRuntimeExecutable(t *testing.T) {
+	for _, tt := range []struct{ name, command, want string }{
+		{"node", "/opt/bin/node /tmp/colima-demo/server.js", ""},
+		{"python", "python /tmp/limactl-demo/app.py", ""},
+		{"colima", "colima start", "colima"},
+		{"limactl", "/opt/bin/limactl start", "limactl"},
+		{"podman", "/opt/bin/podman machine start", "podman machine"},
+	} {
+		if got := sharedRuntime(&tt.name, &tt.command); got != tt.want {
+			t.Errorf("sharedRuntime(%q)=%q want %q", tt.command, got, tt.want)
 		}
 	}
 }

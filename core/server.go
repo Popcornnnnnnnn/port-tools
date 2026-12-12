@@ -104,9 +104,13 @@ func (server *coreServer) scan() (ScanDocument, error) {
 }
 
 func (server *coreServer) scanFresh() (ScanDocument, error) {
+	return server.scanWithProbe(nil)
+}
+
+func (server *coreServer) scanWithProbe(target *probeTarget) (ScanDocument, error) {
 	server.scanMutex.Lock()
 	defer server.scanMutex.Unlock()
-	return server.scanFreshLocked(nil)
+	return server.scanFreshLocked(target)
 }
 
 func (server *coreServer) invalidateScan() {
@@ -283,9 +287,7 @@ func (server *coreServer) apiHandler() http.Handler {
 			writeError(response, http.StatusBadRequest, errors.New("service identity is required"))
 			return
 		}
-		server.scanMutex.Lock()
-		document, err := server.scanFreshLocked(&target)
-		server.scanMutex.Unlock()
+		document, err := server.scanWithProbe(&target)
 		if err != nil {
 			writeError(response, http.StatusInternalServerError, err)
 			return

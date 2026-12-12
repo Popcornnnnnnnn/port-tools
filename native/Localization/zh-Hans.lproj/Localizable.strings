@@ -54,7 +54,7 @@
 "This process belongs to another user or its owner could not be confirmed." = "此进程属于其他用户，或无法确认其所属用户。";
 "The service is no longer running. Refresh the inventory to see the current state." = "该服务已不再运行。请刷新服务列表以查看当前状态。";
 "The process or port changed. Refresh the inventory and review the stop plan again." = "进程或端口已变化。请刷新服务列表，再查看停止计划。";
-"Port Tools could not link this listener to a development project." = "Port Tools 无法确认此监听端口属于哪个开发项目。";
+"Could not verify when the process started. Review the service again." = "无法确认进程启动时间，请重新检查服务。";
 "This process runs Port Tools and is protected." = "这是 Port Tools 自身的进程，无法在此停止。";
 "Force stop is available only for processes you own and manage directly." = "只能强制停止由你拥有且直接管理的进程。";
 "Port Tools could not confirm who owns every related process." = "Port Tools 无法确认所有关联进程的归属。";

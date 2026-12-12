@@ -44,8 +44,8 @@ func portToolsStopIssue(_ reason: String?, fallback: String = "The service could
         key = "The process or port changed. Refresh the inventory and review the stop plan again."
     case "target matches multiple Git projects":
         key = "Multiple projects match this process. Port Tools cannot safely choose one."
-    case "target has no unambiguous Git-project ownership evidence":
-        key = "Port Tools could not link this listener to a development project."
+    case "target start time could not be verified":
+        key = "Could not verify when the process started. Review the service again."
     case "target is a macOS system service":
         key = "This is a macOS system service and is protected."
     case "target command could not be verified without Git-project ownership":

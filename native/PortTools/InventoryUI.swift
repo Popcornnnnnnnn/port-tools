@@ -3212,14 +3212,14 @@ struct InventoryView: View {
     }
 
     private func reprobe(_ service: ServiceRecord) {
-        showMessage("Checking service…")
+        showMessage(portToolsString("Checking service…"))
         store.reprobe(service) { result in
             let showingTarget = evidenceService?.id == service.id &&
                 evidenceService?.process.started == service.process.started
             switch result {
             case .success(let updated):
                 if showingTarget { evidenceService = updated }
-                showMessage("Service checked")
+                showMessage(portToolsString("Service checked"))
             case .failure(let error):
                 if showingTarget { hideServiceDetails() }
                 showError(portToolsString("Could not re-probe this service. Check the latest inventory."), detail: error.localizedDescription)

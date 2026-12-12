@@ -21,12 +21,10 @@ import (
 var sharedRuntimeHints = []string{
 	"com.docker.backend", "docker daemon", "dockerd", "launchd",
 	"orbstack helper", "port-tools-core", "port-tools-portless-helper",
-	"colima", "limactl", "podman machine",
 }
 
 var (
 	dockerContainerTargetPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-	hyphenFlagPattern            = regexp.MustCompile(` -[A-Za-z]`)
 )
 
 type StopProcessRecord struct {
@@ -327,8 +325,7 @@ func desktopAppBundleName(command string) string {
 		strings.Contains(prefix, "\t") ||
 		strings.Contains(prefix, "'") ||
 		strings.Contains(prefix, `"`) ||
-		strings.Contains(prefix, " --") ||
-		hyphenFlagPattern.MatchString(prefix) {
+		strings.Contains(filepath.Dir(prefix), " -") {
 		return ""
 	}
 	if strings.Contains(strings.ToLower(prefix), ".framework/") {
@@ -362,9 +359,28 @@ func suggestedDockerStopCommand(management ManagementRecord) string {
 	return ""
 }
 
-func processIdentityCommands(name, cmd *string) (string, string) {
-	rawCmd := valueOrEmpty(cmd)
-	return strings.ToLower(valueOrEmpty(name) + " " + rawCmd), rawCmd
+func sharedRuntime(name, cmd *string) string {
+	command := strings.ToLower(valueOrEmpty(cmd))
+	process := strings.ToLower(valueOrEmpty(name))
+	if hint, shared := stringContainsAny(process+" "+command, sharedRuntimeHints); shared {
+		return hint
+	}
+	// Project directories can be named after development tools. Check the
+	// executable and subcommand rather than looking through argument paths.
+	fields := strings.Fields(command)
+	executable := ""
+	if len(fields) > 0 {
+		executable = filepath.Base(fields[0])
+	}
+	for _, tool := range []string{"colima", "limactl"} {
+		if process == tool || executable == tool {
+			return tool
+		}
+	}
+	if (process == "podman" || executable == "podman") && len(fields) > 1 && fields[1] == "machine" {
+		return "podman machine"
+	}
+	return ""
 }
 
 func appendUniqueReason(reasons []string, reason string) []string {
@@ -433,20 +449,13 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 		plan.SuggestedCommand = suggestedDockerStopCommand(service.Management)
 	}
 
-	scannedIdentity, scannedCmd := processIdentityCommands(service.Process.Name, service.Process.Command)
-	freshIdentity, freshCmd := "", ""
-	if exists {
-		freshIdentity, freshCmd = processIdentityCommands(root.Name, root.Command)
-	}
+	scannedCmd, freshCmd := valueOrEmpty(service.Process.Command), valueOrEmpty(root.Command)
 	isSystemService := isSystemServiceCommand(scannedCmd) || (exists && isSystemServiceCommand(freshCmd))
 	if isSystemService {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target is a macOS system service")
 	}
-	for _, identity := range []string{scannedIdentity, freshIdentity} {
-		if identity == "" {
-			continue
-		}
-		if hint, shared := stringContainsAny(identity, sharedRuntimeHints); shared {
+	for _, hint := range []string{sharedRuntime(service.Process.Name, service.Process.Command), sharedRuntime(root.Name, root.Command)} {
+		if hint != "" {
 			plan.Reasons = appendUniqueReason(plan.Reasons, "target appears to be a shared or system runtime: "+hint)
 			break
 		}
@@ -463,10 +472,12 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 			plan.Reasons = appendUniqueReason(plan.Reasons, "target belongs to desktop application: "+appName)
 		}
 	}
-	if service.ProjectEvidence == "ambiguous-command-path" || len(service.ProjectCandidates) > 1 || root.AmbiguousProject {
+	if managementSource != "docker" && (service.ProjectEvidence == "ambiguous-command-path" || len(service.ProjectCandidates) > 1 || root.AmbiguousProject) {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target matches multiple Git projects")
 	}
-	if exists && (valueOrEmpty(root.Started) == "" || root.ProjectRoot != projectRoot || root.ApplicationRoot != applicationRoot) {
+	if exists && valueOrEmpty(root.Started) == "" {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "target start time could not be verified")
+	} else if exists && managementSource != "docker" && (root.ProjectRoot != projectRoot || root.ApplicationRoot != applicationRoot) {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target process tree changed during final revalidation")
 	}
 	if projectRoot == "" && strings.TrimSpace(freshCmd) == "" {
@@ -485,8 +496,8 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	}
 	for _, pid := range descendants {
 		child := env.enrich(processes[pid])
-		childIdentity, childCmd := processIdentityCommands(child.Name, child.Command)
-		_, childShared := stringContainsAny(childIdentity, sharedRuntimeHints)
+		childCmd := valueOrEmpty(child.Command)
+		childShared := sharedRuntime(child.Name, child.Command) != ""
 		reason := ""
 		if child.Owner == nil || *child.Owner != currentUser {
 			reason = "different owner"

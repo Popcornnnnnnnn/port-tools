@@ -58,7 +58,6 @@ def main() -> None:
         "signal.signal(signal.SIGCHLD,signal.SIG_IGN);"
         "children=[];"
         "signal.signal(signal.SIGUSR1,lambda *_:children.append(subprocess.Popen(['/bin/sleep','30'])));"
-        "signal.signal(signal.SIGUSR2,lambda *_:children.pop().terminate());"
         f"http.server.ThreadingHTTPServer(('127.0.0.1',{port}),http.server.SimpleHTTPRequestHandler).serve_forever()"
     )
     with tempfile.TemporaryDirectory(prefix="port-tools-force-") as directory:
@@ -112,12 +111,18 @@ def main() -> None:
                 socket_path, "POST", service_path + "/force-stop-plan",
                 {"gracefulAttemptToken": original["gracefulAttemptToken"]},
             ).stdout)
-            server.send_signal(signal.SIGUSR2)
+            # A fresh review includes the child. The child honors SIGTERM and
+            # the root ignores it, so this attempt must be reviewed again.
+            shrinking = graceful_attempt()
             deadline = time.monotonic() + 3
             while subprocess.run(["pgrep", "-P", str(server.pid)], capture_output=True).stdout:
                 if time.monotonic() > deadline:
                     raise RuntimeError("fixture child did not exit")
                 time.sleep(0.02)
+            shrunk = json.loads(core_request(
+                socket_path, "POST", service_path + "/force-stop-plan",
+                {"gracefulAttemptToken": shrinking["gracefulAttemptToken"]},
+            ).stdout)
             graceful = graceful_attempt()
             force_plan = json.loads(core_request(
                 socket_path, "POST", service_path + "/force-stop-plan",
@@ -138,6 +143,8 @@ def main() -> None:
                 "freshProbe": refreshed["observation"]["probedAt"] != service["observation"]["probedAt"],
                 "staleProbeRefused": stale.returncode != 0,
                 "changedTreeRefused": changed["decision"] == "refused" and not changed.get("planToken"),
+                "shrunkTreeRefused": len(shrinking["signaledPids"]) == 2 and shrunk["decision"] == "refused" and not shrunk.get("planToken"),
+                "renewedScope": [p["pid"] for p in force_plan["processes"]] == [server.pid],
                 "gracefulTimedOut": graceful.get("forceStopAvailable") is True and graceful.get("listenersReleased") is False,
                 "secondPlanRequired": force_plan.get("requiresSecondConfirmation") is True,
                 "forceKilled": force.get("success") is True and force.get("forceStopPerformed") is True,
