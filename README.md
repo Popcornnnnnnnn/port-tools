@@ -4,7 +4,7 @@
   <p><strong>Turn localhost ports into projects, apps, and service types.</strong></p>
   <p>A local-first macOS menu-bar control plane for the development services already running on your Mac.</p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">Download v1.0.8</a></p>
+  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">Download v1.0.9</a></p>
   <p>macOS 14+ · Native SwiftUI · Self-contained Go core · Local only</p>
 </div>
 
@@ -72,7 +72,7 @@ The native SwiftUI menu-bar app talks to a bundled Go core over a private, owner
 
 Use **Re-probe service** from the service menu or details view when a running server changes what it serves. This refreshes its detected role while preserving your display preferences.
 
-Port Tools refuses Docker, other-user, shared-runtime, system, desktop app, and ambiguous project targets. For a standalone process, review the command and PID before confirming. Eligible targets receive an identity-bound plan token, are revalidated immediately before `SIGTERM`, and count as stopped only when their listeners are actually gone. If an owned unmanaged service ignores SIGTERM, a separate 3-second confirmation can issue a second single-use plan for SIGKILL only if the full process tree and listeners still match the original plan.
+Port Tools refuses Docker, `launchd` `KeepAlive` LaunchAgents (with a suggested `launchctl bootout` or `brew services stop` command), other-user, shared-runtime, system, desktop app, and ambiguous project targets. For a standalone process, review the command and PID before confirming. Eligible targets receive an identity-bound plan token, are revalidated immediately before `SIGTERM`, and count as stopped only when their listeners stay released instead of being immediately restarted by a supervisor. If an owned unmanaged service ignores SIGTERM, a separate 3-second confirmation can issue a second single-use plan for SIGKILL only if the full process tree and listeners still match the original plan.
 
 ## Download
 
@@ -128,7 +128,7 @@ The current release is deliberately local and conservative:
 - [Packaging requirements](docs/packaging-requirements.md)
 - [Release and notarization](docs/releasing.md)
 
-Port Tools 1.0.8 is released. Remaining acceptance and maintenance are tracked in [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues).
+Port Tools 1.0.9 is released. Remaining acceptance and maintenance are tracked in [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues).
 
 
 <!-- workspace-maintenance:start -->

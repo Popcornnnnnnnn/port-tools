@@ -52,6 +52,10 @@ func portToolsStopIssue(_ reason: String?, fallback: String = "The service could
         key = "Port Tools could not verify this process's command safely."
     case "target is a standalone process not linked to a Git repository; verify the command before stopping":
         key = "Not linked to a Git repository. Verify the command and PID below before stopping."
+    case "process exited, but a supervisor or parent process restarted a new listener on the same port":
+        key = "The process exited, but a supervisor or parent process immediately restarted it on the same port."
+    case "launchd manages this service and restarts it automatically":
+        key = "launchd manages this service with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it."
     case "Port Tools cannot stop its own core process":
         key = "This process runs Port Tools and is protected."
     case "force stop is limited to unmanaged current-user processes":
@@ -65,6 +69,14 @@ func portToolsStopIssue(_ reason: String?, fallback: String = "The service could
          "force-stop token is invalid or already used", "force-stop token expired; review the service again":
         key = "This stop review is no longer valid. Review the service again."
     default:
+        if let reason, reason.hasPrefix("launchd manages this service and restarts it automatically: ") {
+            let label = String(reason.dropFirst("launchd manages this service and restarts it automatically: ".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !label.isEmpty {
+                return (String(format: portToolsString("launchd manages this service (%@) with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it."), label), nil)
+            }
+            return (portToolsString("launchd manages this service with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it."), nil)
+        }
         if let reason, reason.hasPrefix("target belongs to desktop application: ") {
             let appName = String(reason.dropFirst("target belongs to desktop application: ".count))
                 .trimmingCharacters(in: .whitespacesAndNewlines)

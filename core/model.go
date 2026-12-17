@@ -76,12 +76,16 @@ type RelevanceRecord struct {
 }
 
 type ManagementRecord struct {
-	Source        string            `json:"source"`
-	ContainerID   string            `json:"containerId,omitempty"`
-	ContainerName string            `json:"containerName,omitempty"`
-	Image         string            `json:"image,omitempty"`
-	ContainerPort string            `json:"containerPort,omitempty"`
-	Labels        map[string]string `json:"labels,omitempty"`
+	Source           string            `json:"source"`
+	ContainerID      string            `json:"containerId,omitempty"`
+	ContainerName    string            `json:"containerName,omitempty"`
+	Image            string            `json:"image,omitempty"`
+	ContainerPort    string            `json:"containerPort,omitempty"`
+	Labels           map[string]string `json:"labels,omitempty"`
+	LaunchdLabel     string            `json:"launchdLabel,omitempty"`
+	LaunchdDomain    string            `json:"launchdDomain,omitempty"`
+	LaunchdPlistPath string            `json:"launchdPlistPath,omitempty"`
+	LaunchdKeepAlive bool              `json:"launchdKeepAlive,omitempty"`
 }
 
 type RouteRecord struct {

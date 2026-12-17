@@ -733,8 +733,14 @@ func stableLogicalID(listener discoveredListener, process ProcessRecord, project
 	if application != nil {
 		applicationRoot = application.Root
 	}
+	// Keep logical IDs backward-compatible when an existing process gains
+	// launchd attribution so saved routes and preferences stay attached.
+	source := management.Source
+	if source == "launchd" {
+		source = "unmanaged"
+	}
 	identity := strings.Join([]string{
-		management.Source,
+		source,
 		management.ContainerName,
 		management.ContainerPort,
 		projectRoot,
@@ -1247,7 +1253,7 @@ func listenerCacheKey(listener discoveredListener, process ProcessRecord, manage
 	return strings.Join([]string{
 		strconv.Itoa(listener.PID), listener.Address, strconv.Itoa(listener.Port),
 		valueOrEmpty(process.Started), valueOrEmpty(process.Command),
-		management.Source, management.ContainerID, management.ContainerPort,
+		management.Source, management.ContainerID, management.ContainerPort, management.LaunchdLabel,
 	}, "\x00")
 }
 
@@ -1425,6 +1431,7 @@ func scanServicesWithProbe(target *probeTarget) (ScanDocument, error) {
 
 	scanStartedAt := time.Now()
 	dockerPorts := dockerPortMetadata()
+	launchdJobs := launchdMetadataForPIDs(uniquePIDs)
 	services := make([]ServiceRecord, len(listeners))
 	activeCacheKeys := make([]string, len(listeners))
 	semaphore := make(chan struct{}, 20)
@@ -1471,6 +1478,8 @@ func scanServicesWithProbe(target *probeTarget) (ScanDocument, error) {
 						projectEvidence = "docker-compose-working-directory"
 					}
 				}
+			} else if launchdJob, exists := launchdJobs[listener.PID]; exists {
+				management = launchdJob
 			}
 			activeCacheKeys[index] = listenerCacheKey(listener, process, management)
 			id := stableServiceID(listener)
