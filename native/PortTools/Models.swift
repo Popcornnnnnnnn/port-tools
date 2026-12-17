@@ -80,6 +80,7 @@ struct ManagementRecord: Codable, Sendable {
     let launchdDomain: String?
     let launchdPlistPath: String?
     let launchdKeepAlive: Bool?
+    let launchdJobPid: Int?
 }
 
 struct RouteRecord: Codable, Sendable {
@@ -140,6 +141,7 @@ struct ScanDocument: Codable, Sendable {
 
 struct StopProcessRecord: Codable, Sendable {
     let pid: Int
+    let parentPid: Int?
     let name: String?
     let owner: String?
     let command: String?
@@ -162,12 +164,24 @@ struct GracefulStopPlan: Codable, Sendable {
     let verifyListenersReleased: [StopListenerTarget]
 }
 
+struct StopServiceSummary: Codable, Sendable {
+    let id: String
+    let managementSource: String
+    let containerName: String?
+    let launchdLabel: String?
+    let launchdDomain: String?
+    let launchdPlistPath: String?
+    let launchdKeepAlive: Bool?
+    let launchdJobPid: Int?
+}
+
 struct StopPlanRecord: Codable, Sendable {
     let decision: String
     let scope: String?
     let reasons: [String]
     let warnings: [String]?
     let suggestedCommand: String?
+    let service: StopServiceSummary?
     let rootProcess: StopProcessRecord
     let descendants: [StopProcessRecord]
     let exclusions: [StopProcessRecord]

@@ -68,6 +68,10 @@ type StopServiceSummary struct {
 	ManagementSource string         `json:"managementSource"`
 	ContainerName    string         `json:"containerName,omitempty"`
 	LaunchdLabel     string         `json:"launchdLabel,omitempty"`
+	LaunchdDomain    string         `json:"launchdDomain,omitempty"`
+	LaunchdPlistPath string         `json:"launchdPlistPath,omitempty"`
+	LaunchdKeepAlive bool           `json:"launchdKeepAlive,omitempty"`
+	LaunchdJobPID    int            `json:"launchdJobPid,omitempty"`
 }
 
 type StopPlanRecord struct {
@@ -167,6 +171,7 @@ type stopManager struct {
 	remainingListeners func([]StopListenerTarget) []StopListenerTarget
 	anyPIDAlive        func([]int) bool
 	signalPID          func(int, syscall.Signal) error
+	bootoutLaunchd     func(string) error
 	buildPlan          func(ServiceRecord) (StopPlanRecord, string)
 }
 
@@ -284,26 +289,33 @@ func valueOrEmpty(value *string) string {
 
 const (
 	standaloneStopWarning = "target is a standalone process not linked to a Git repository; verify the command before stopping"
+	launchdStopWarning    = "target is managed by a user LaunchAgent; stopping will unload it via launchctl bootout so it does not restart automatically"
 	restartedStopReason   = "process exited, but a supervisor or parent process restarted a new listener on the same port"
 )
 
 type stopPlanEnv struct {
-	currentUser func() string
-	selfPID     int
-	processes   func() map[int]StopProcessRecord
-	enrich      func(StopProcessRecord) StopProcessRecord
-	listeners   func() ([]discoveredListener, error)
-	launchd     func(int, map[int]StopProcessRecord) (ManagementRecord, bool)
+	currentUser        func() string
+	currentUID         func() int
+	homeDir            func() string
+	verifyLaunchdPlist func(plistPath, homeDir string, uid int) bool
+	selfPID            int
+	processes          func() map[int]StopProcessRecord
+	enrich             func(StopProcessRecord) StopProcessRecord
+	listeners          func() ([]discoveredListener, error)
+	launchd            func(int, map[int]StopProcessRecord) (ManagementRecord, bool)
 }
 
 func defaultStopPlanEnv() stopPlanEnv {
 	return stopPlanEnv{
-		currentUser: func() string { return runText("/usr/bin/id", "-un") },
-		selfPID:     os.Getpid(),
-		processes:   basicProcessSnapshot,
-		enrich:      enrichStopProcess,
-		listeners:   discoverListeners,
-		launchd:     launchdMetadataForPIDFresh,
+		currentUser:        func() string { return runText("/usr/bin/id", "-un") },
+		currentUID:         os.Getuid,
+		homeDir:            currentUserHomeDir,
+		verifyLaunchdPlist: verifyUserLaunchAgentPlist,
+		selfPID:            os.Getpid(),
+		processes:          basicProcessSnapshot,
+		enrich:             enrichStopProcess,
+		listeners:          discoverListeners,
+		launchd:            launchdMetadataForPIDFresh,
 	}
 }
 
@@ -420,9 +432,14 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	currentUser := env.currentUser()
 	processes := env.processes()
 	management := service.Management
+	launchdLookupFailed := false
 	if management.Source != "docker" && env.launchd != nil {
 		if liveLaunchd, ok := env.launchd(service.Process.PID, processes); ok {
 			management = liveLaunchd
+		} else if service.Management.Source == "launchd" {
+			// Fail closed if a previously launchd-attributed service cannot be
+			// freshly verified; never boot out a LaunchAgent from stale cache.
+			launchdLookupFailed = true
 		}
 	}
 	serviceWithManagement := service
@@ -432,9 +449,15 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	if managementSource == "docker" {
 		containerName = strings.TrimPrefix(strings.TrimSpace(management.ContainerName), "/")
 	}
-	launchdLabel := ""
+	launchdLabel, launchdDomain, launchdPlistPath := "", "", ""
+	launchdKeepAlive := false
+	launchdJobPID := 0
 	if managementSource == "launchd" {
 		launchdLabel = strings.TrimSpace(management.LaunchdLabel)
+		launchdDomain = strings.TrimSpace(management.LaunchdDomain)
+		launchdPlistPath = strings.TrimSpace(management.LaunchdPlistPath)
+		launchdKeepAlive = management.LaunchdKeepAlive
+		launchdJobPID = management.LaunchdJobPID
 	}
 	plan := StopPlanRecord{
 		SchemaVersion: 1,
@@ -445,6 +468,8 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 			ID: service.ID, Listener: service.Listener, ProjectRoot: projectRoot,
 			ApplicationRoot: applicationRoot, ManagementSource: managementSource,
 			ContainerName: containerName, LaunchdLabel: launchdLabel,
+			LaunchdDomain: launchdDomain, LaunchdPlistPath: launchdPlistPath,
+			LaunchdKeepAlive: launchdKeepAlive, LaunchdJobPID: launchdJobPID,
 		},
 		Descendants:  []StopProcessRecord{},
 		Exclusions:   []StopProcessRecord{},
@@ -457,6 +482,9 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 		root = env.enrich(root)
 	}
 	plan.RootProcess = root
+	if launchdLookupFailed {
+		plan.Reasons = appendUniqueReason(plan.Reasons, "launchd target identity could not be verified")
+	}
 	if service.Process.Owner == nil || *service.Process.Owner != currentUser {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target is not owned by the current user")
 	}
@@ -475,13 +503,27 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	}
 
 	scannedCmd, freshCmd := valueOrEmpty(service.Process.Command), valueOrEmpty(root.Command)
-	isSystemLaunchd := managementSource == "launchd" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(management.LaunchdPlistPath)), "/system/")
+	isSystemLaunchd := managementSource == "launchd" && strings.HasPrefix(strings.ToLower(launchdPlistPath), "/system/")
 	isSystemService := isSystemServiceCommand(scannedCmd) || (exists && isSystemServiceCommand(freshCmd)) || isSystemLaunchd
 	if isSystemService {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target is a macOS system service")
 	}
-	isKeepAliveLaunchd := managementSource == "launchd" && management.LaunchdKeepAlive && !isSystemService
-	if isKeepAliveLaunchd {
+	homeDir := ""
+	if env.homeDir != nil {
+		homeDir = env.homeDir()
+	} else {
+		homeDir = currentUserHomeDir()
+	}
+	currentUID := os.Getuid()
+	if env.currentUID != nil {
+		currentUID = env.currentUID()
+	}
+	isUserLaunchAgent := managementSource == "launchd" && !launchdLookupFailed && !isSystemService && isCurrentUserLaunchAgent(management, homeDir, currentUID)
+	if isUserLaunchAgent && env.verifyLaunchdPlist != nil && !env.verifyLaunchdPlist(launchdPlistPath, homeDir, currentUID) {
+		isUserLaunchAgent = false
+	}
+	isUnmanagedKeepAliveLaunchd := managementSource == "launchd" && !launchdLookupFailed && management.LaunchdKeepAlive && !isSystemService && !isUserLaunchAgent
+	if isUnmanagedKeepAliveLaunchd {
 		reason := "launchd manages this service and restarts it automatically"
 		if launchdLabel != "" {
 			reason += ": " + launchdLabel
@@ -495,7 +537,7 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 			break
 		}
 	}
-	if managementSource != "docker" && !isSystemService && !isKeepAliveLaunchd {
+	if managementSource != "docker" && !isSystemService && !isUnmanagedKeepAliveLaunchd && !isUserLaunchAgent {
 		appName := ""
 		if exists {
 			appName = desktopAppBundleName(freshCmd)
@@ -507,52 +549,123 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 			plan.Reasons = appendUniqueReason(plan.Reasons, "target belongs to desktop application: "+appName)
 		}
 	}
-	if managementSource != "docker" && (service.ProjectEvidence == "ambiguous-command-path" || len(service.ProjectCandidates) > 1 || root.AmbiguousProject) {
+	if managementSource != "docker" && !isUserLaunchAgent && (service.ProjectEvidence == "ambiguous-command-path" || len(service.ProjectCandidates) > 1 || root.AmbiguousProject) {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target matches multiple Git projects")
 	}
 	if exists && valueOrEmpty(root.Started) == "" {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target start time could not be verified")
-	} else if exists && managementSource != "docker" && (root.ProjectRoot != projectRoot || root.ApplicationRoot != applicationRoot) {
+	} else if exists && managementSource != "docker" && !isUserLaunchAgent && (root.ProjectRoot != projectRoot || root.ApplicationRoot != applicationRoot) {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target process tree changed during final revalidation")
 	}
-	if projectRoot == "" && strings.TrimSpace(freshCmd) == "" {
+	if exists && strings.TrimSpace(freshCmd) == "" && (projectRoot == "" || isUserLaunchAgent) {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target command could not be verified without Git-project ownership")
 	}
 	if service.Process.PID == env.selfPID {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "Port Tools cannot stop its own core process")
 	}
 
-	descendants := descendantPIDs(service.Process.PID, processes)
+	var descendants []int
 	included := []StopProcessRecord{}
-	if exists {
-		root.ProjectRoot = projectRoot
-		root.ApplicationRoot = applicationRoot
-		included = append(included, root)
-	}
-	for _, pid := range descendants {
-		child := env.enrich(processes[pid])
-		childCmd := valueOrEmpty(child.Command)
-		childShared := sharedRuntime(child.Name, child.Command) != ""
-		reason := ""
-		if child.Owner == nil || *child.Owner != currentUser {
-			reason = "different owner"
-		} else if child.PID == env.selfPID {
-			reason = "Port Tools core process"
-		} else if isSystemServiceCommand(childCmd) || childShared || desktopAppBundleName(childCmd) != "" {
-			reason = "shared, system, or desktop application process"
-		} else if child.AmbiguousProject || valueOrEmpty(child.Started) == "" || strings.TrimSpace(childCmd) == "" {
-			reason = "process identity or project ownership not established"
-		} else if child.ProjectRoot != projectRoot {
-			reason = "same-project ownership not established"
-		} else if applicationRoot != "" && child.ApplicationRoot != applicationRoot {
-			reason = "same-application ownership not established"
+	if isUserLaunchAgent {
+		// Unloading a user LaunchAgent via launchctl bootout terminates the
+		// entire job (its root PID plus descendants) and stops KeepAlive from
+		// restarting it. Verify every process in the job tree is safe and has
+		// verifiable identity.
+		treeRootPID := service.Process.PID
+		if management.LaunchdJobPID > 1 {
+			if _, jobExists := processes[management.LaunchdJobPID]; jobExists {
+				treeRootPID = management.LaunchdJobPID
+			}
 		}
-		if reason != "" {
-			child.Reason = reason
-			plan.Exclusions = append(plan.Exclusions, child)
-		} else {
+		if treeRootPID == env.selfPID {
+			plan.Reasons = appendUniqueReason(plan.Reasons, "Port Tools cannot stop its own core process")
+		}
+		if jobRoot, ok := processes[treeRootPID]; ok {
+			if treeRootPID != service.Process.PID {
+				jobRoot = env.enrich(jobRoot)
+				jobCmd := valueOrEmpty(jobRoot.Command)
+				if jobRoot.Owner == nil || *jobRoot.Owner != currentUser {
+					plan.Reasons = appendUniqueReason(plan.Reasons, "target is not owned by the current user")
+				} else if valueOrEmpty(jobRoot.Started) == "" || strings.TrimSpace(jobCmd) == "" {
+					plan.Reasons = appendUniqueReason(plan.Reasons, "target process identity could not be verified")
+				} else if isSystemServiceCommand(jobCmd) {
+					plan.Reasons = appendUniqueReason(plan.Reasons, "target is a macOS system service")
+				} else if hint := sharedRuntime(jobRoot.Name, jobRoot.Command); hint != "" {
+					plan.Reasons = appendUniqueReason(plan.Reasons, "target appears to be a shared or system runtime: "+hint)
+				}
+			} else {
+				jobRoot = root
+				jobRoot.ProjectRoot = projectRoot
+				jobRoot.ApplicationRoot = applicationRoot
+			}
+			included = append(included, jobRoot)
+		}
+		descendants = descendantPIDs(treeRootPID, processes)
+		for _, pid := range descendants {
+			child := env.enrich(processes[pid])
+			childCmd := valueOrEmpty(child.Command)
+			if child.Owner == nil || *child.Owner != currentUser {
+				plan.Reasons = appendUniqueReason(plan.Reasons, "target is not owned by the current user")
+				continue
+			}
+			if child.PID == env.selfPID {
+				plan.Reasons = appendUniqueReason(plan.Reasons, "Port Tools cannot stop its own core process")
+				continue
+			}
+			if valueOrEmpty(child.Started) == "" || strings.TrimSpace(childCmd) == "" {
+				plan.Reasons = appendUniqueReason(plan.Reasons, "target process identity could not be verified")
+				continue
+			}
+			if isSystemServiceCommand(childCmd) {
+				plan.Reasons = appendUniqueReason(plan.Reasons, "target is a macOS system service")
+				continue
+			}
+			if hint := sharedRuntime(child.Name, child.Command); hint != "" {
+				plan.Reasons = appendUniqueReason(plan.Reasons, "target appears to be a shared or system runtime: "+hint)
+				continue
+			}
 			included = append(included, child)
-			plan.Descendants = append(plan.Descendants, child)
+			if child.PID != service.Process.PID {
+				plan.Descendants = append(plan.Descendants, child)
+			}
+		}
+		if treeRootPID != service.Process.PID {
+			if jobRoot, ok := processes[treeRootPID]; ok {
+				plan.Descendants = append(plan.Descendants, env.enrich(jobRoot))
+			}
+		}
+	} else {
+		descendants = descendantPIDs(service.Process.PID, processes)
+		if exists {
+			root.ProjectRoot = projectRoot
+			root.ApplicationRoot = applicationRoot
+			included = append(included, root)
+		}
+		for _, pid := range descendants {
+			child := env.enrich(processes[pid])
+			childCmd := valueOrEmpty(child.Command)
+			childShared := sharedRuntime(child.Name, child.Command) != ""
+			reason := ""
+			if child.Owner == nil || *child.Owner != currentUser {
+				reason = "different owner"
+			} else if child.PID == env.selfPID {
+				reason = "Port Tools core process"
+			} else if isSystemServiceCommand(childCmd) || childShared || desktopAppBundleName(childCmd) != "" {
+				reason = "shared, system, or desktop application process"
+			} else if child.AmbiguousProject || valueOrEmpty(child.Started) == "" || strings.TrimSpace(childCmd) == "" {
+				reason = "process identity or project ownership not established"
+			} else if child.ProjectRoot != projectRoot {
+				reason = "same-project ownership not established"
+			} else if applicationRoot != "" && child.ApplicationRoot != applicationRoot {
+				reason = "same-application ownership not established"
+			}
+			if reason != "" {
+				child.Reason = reason
+				plan.Exclusions = append(plan.Exclusions, child)
+			} else {
+				included = append(included, child)
+				plan.Descendants = append(plan.Descendants, child)
+			}
 		}
 	}
 
@@ -590,19 +703,40 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 		}
 		return leftTarget.PID < rightTarget.PID
 	})
-	for index := len(descendants) - 1; index >= 0; index-- {
-		if includedPIDs[descendants[index]] {
-			plan.GracefulPlan.PIDs = append(plan.GracefulPlan.PIDs, descendants[index])
+	if isUserLaunchAgent {
+		addedPID := map[int]bool{}
+		for index := len(descendants) - 1; index >= 0; index-- {
+			pid := descendants[index]
+			if includedPIDs[pid] && !addedPID[pid] {
+				plan.GracefulPlan.PIDs = append(plan.GracefulPlan.PIDs, pid)
+				addedPID[pid] = true
+			}
 		}
-	}
-	if includedPIDs[service.Process.PID] {
-		plan.GracefulPlan.PIDs = append(plan.GracefulPlan.PIDs, service.Process.PID)
+		for _, process := range included {
+			if !addedPID[process.PID] {
+				plan.GracefulPlan.PIDs = append(plan.GracefulPlan.PIDs, process.PID)
+				addedPID[process.PID] = true
+			}
+		}
+	} else {
+		for index := len(descendants) - 1; index >= 0; index-- {
+			if includedPIDs[descendants[index]] {
+				plan.GracefulPlan.PIDs = append(plan.GracefulPlan.PIDs, descendants[index])
+			}
+		}
+		if includedPIDs[service.Process.PID] {
+			plan.GracefulPlan.PIDs = append(plan.GracefulPlan.PIDs, service.Process.PID)
+		}
 	}
 	if len(plan.Reasons) > 0 {
 		plan.Decision = "refused"
 		plan.Scope = ""
 		plan.Warnings = nil
 		plan.GracefulPlan.PIDs = []int{}
+	} else if isUserLaunchAgent {
+		plan.Scope = "launchd"
+		plan.GracefulPlan.Signal = "launchctl bootout"
+		plan.Warnings = []string{launchdStopWarning}
 	} else if projectRoot != "" {
 		plan.Scope = "project"
 	} else {
@@ -663,6 +797,13 @@ func (manager *stopManager) sendSignal(pid int, sig syscall.Signal) error {
 		return manager.signalPID(pid, sig)
 	}
 	return syscall.Kill(pid, sig)
+}
+
+func (manager *stopManager) runBootout(target string) error {
+	if manager.bootoutLaunchd != nil {
+		return manager.bootoutLaunchd(target)
+	}
+	return bootoutLaunchdService(target)
 }
 
 // listenersRespawned reports true when every signaled process has already
@@ -775,22 +916,45 @@ func (manager *stopManager) gracefulStop(serviceID, token string, timeoutSeconds
 		result.Reasons = append(result.Reasons, "target process tree changed during final revalidation")
 		return result, nil
 	}
-	for _, pid := range confirmation.GracefulPlan.PIDs {
-		if err := manager.sendSignal(pid, syscall.SIGTERM); err != nil {
-			if errors.Is(err, syscall.ESRCH) {
-				continue
-			}
-			if errors.Is(err, syscall.EPERM) {
+	launchdNotFound := false
+	if confirmation.Scope == "launchd" {
+		result.Signal = "launchctl bootout"
+		target := strings.TrimSpace(confirmation.Service.LaunchdDomain) + "/" + strings.TrimSpace(confirmation.Service.LaunchdLabel)
+		if !launchdDomainPattern.MatchString(strings.TrimSpace(confirmation.Service.LaunchdDomain)) ||
+			!launchdLabelPattern.MatchString(strings.TrimSpace(confirmation.Service.LaunchdLabel)) {
+			result.Decision = "refused"
+			result.Reasons = append(result.Reasons, "launchd target identity could not be verified")
+			return result, nil
+		}
+		if err := manager.runBootout(target); err != nil {
+			if errors.Is(err, errLaunchdServiceNotFound) {
+				launchdNotFound = true
+			} else {
 				result.Decision = "partial"
-				result.Reasons = append(result.Reasons, fmt.Sprintf("permission denied while signalling PID %d", pid))
+				result.Reasons = append(result.Reasons, fmt.Sprintf("failed to unload LaunchAgent %s: %v", confirmation.Service.LaunchdLabel, err))
+			}
+		} else {
+			result.SignalSent = true
+			result.SignaledPIDs = append([]int(nil), confirmation.GracefulPlan.PIDs...)
+		}
+	} else {
+		for _, pid := range confirmation.GracefulPlan.PIDs {
+			if err := manager.sendSignal(pid, syscall.SIGTERM); err != nil {
+				if errors.Is(err, syscall.ESRCH) {
+					continue
+				}
+				if errors.Is(err, syscall.EPERM) {
+					result.Decision = "partial"
+					result.Reasons = append(result.Reasons, fmt.Sprintf("permission denied while signalling PID %d", pid))
+					break
+				}
+				result.Decision = "partial"
+				result.Reasons = append(result.Reasons, fmt.Sprintf("failed to signal PID %d: %v", pid, err))
 				break
 			}
-			result.Decision = "partial"
-			result.Reasons = append(result.Reasons, fmt.Sprintf("failed to signal PID %d: %v", pid, err))
-			break
+			result.SignalSent = true
+			result.SignaledPIDs = append(result.SignaledPIDs, pid)
 		}
-		result.SignalSent = true
-		result.SignaledPIDs = append(result.SignaledPIDs, pid)
 	}
 	deadline := time.Now().Add(time.Duration(timeoutSeconds * float64(time.Second)))
 	remaining := manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
@@ -801,7 +965,7 @@ func (manager *stopManager) gracefulStop(serviceID, token string, timeoutSeconds
 		time.Sleep(100 * time.Millisecond)
 		remaining = manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
 	}
-	if len(remaining) == 0 && result.SignalSent && manager.settleDelay > 0 {
+	if len(remaining) == 0 && (result.SignalSent || launchdNotFound) && manager.settleDelay > 0 {
 		time.Sleep(manager.settleDelay)
 		remaining = manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
 	}
@@ -810,6 +974,10 @@ func (manager *stopManager) gracefulStop(serviceID, token string, timeoutSeconds
 	if result.Decision == "eligible" && manager.listenersRespawned(remaining, confirmation.GracefulPlan.PIDs) {
 		result.Decision = "restarted"
 		result.Reasons = appendUniqueReason(result.Reasons, restartedStopReason)
+	}
+	if launchdNotFound && result.Decision == "eligible" && !result.ListenersReleased {
+		result.Decision = "partial"
+		result.Reasons = appendUniqueReason(result.Reasons, "LaunchAgent was already unloaded, but its listener is still running")
 	}
 	result.Success = result.Decision == "eligible" && result.ListenersReleased
 	if result.Decision == "eligible" && result.SignalSent && !result.ListenersReleased {

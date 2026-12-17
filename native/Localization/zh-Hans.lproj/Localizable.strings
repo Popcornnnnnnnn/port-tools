@@ -164,3 +164,16 @@
 "launchd manages this service (%@) with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it." = "该服务由 launchd（%@）以 KeepAlive 方式托管，直接停止进程会自动重启。请卸载此 LaunchAgent。";
 "launchd manages this service with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it." = "该服务由 launchd 以 KeepAlive 方式托管，直接停止进程会自动重启。请卸载此 LaunchAgent。";
 "The process exited, but a supervisor or parent process immediately restarted it on the same port." = "进程已退出，但守护进程或父进程立即在同一端口重新启动了它。";
+"Stop service and prevent auto-restart?" = "停止服务并阻止自动重启？";
+"Port Tools will unload this LaunchAgent for this login session with launchctl bootout so it will not restart automatically." = "Port Tools 将通过 launchctl bootout 在当前登录会话中卸载此 LaunchAgent，停止后不会自动重启。";
+"Managed by a user LaunchAgent. Stopping will unload it for this login session so it will not restart automatically." = "此服务由当前用户的 LaunchAgent 托管。停止时会在当前登录会话中卸载它，防止自动重启。";
+"Stop & unload" = "停止并卸载";
+"Service stopped and LaunchAgent unloaded" = "服务已停止，并已卸载 LaunchAgent（不会自动重启）";
+"Service stopped and listener released" = "服务已停止，监听端口已释放";
+"Could not verify the LaunchAgent target safely. Refresh the inventory and try again." = "无法安全验证 LaunchAgent 目标，请刷新服务列表后重试。";
+"Could not verify every process in this LaunchAgent tree safely. Review the service again." = "无法安全验证此 LaunchAgent 进程树中的全部进程，请重新检查服务。";
+"The LaunchAgent was already unloaded, but its listener is still running. Refresh the inventory and try again." = "该 LaunchAgent 已被卸载，但其监听端口仍在运行。请刷新服务列表后重试。";
+"Could not unload this LaunchAgent." = "无法卸载此 LaunchAgent。";
+"LaunchAgent PID" = "LaunchAgent PID";
+"Listener PID" = "监听 PID";
+"Related processes" = "关联进程";

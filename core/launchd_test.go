@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -93,7 +94,7 @@ func TestParseLaunchctlPrint(t *testing.T) {
 		if !ok || meta.KeepAlive || !meta.LaunchOnlyOnce {
 			t.Fatalf("unexpected meta: ok=%t meta=%#v", ok, meta)
 		}
-		if _, matched := launchdJobFromMetadata(meta, 0); matched {
+		if _, matched := launchdJobFromMetadata(meta, 91209, 0); matched {
 			t.Fatal("launch-only-once Submitted job should not match launchd management")
 		}
 	})
@@ -109,7 +110,7 @@ func TestParseLaunchctlPrint(t *testing.T) {
 		if !ok || meta.KeepAlive || !meta.AbandonProcessGroup {
 			t.Fatalf("unexpected meta: ok=%t meta=%#v", ok, meta)
 		}
-		if _, matched := launchdJobFromMetadata(meta, 1); matched {
+		if _, matched := launchdJobFromMetadata(meta, 9000, 1); matched {
 			t.Fatal("descendant of abandon-process-group non-KeepAlive agent must not be attributed")
 		}
 	})
@@ -246,23 +247,112 @@ func TestSuggestedLaunchdStopCommand(t *testing.T) {
 	}
 }
 
+func TestIsCurrentUserLaunchAgent(t *testing.T) {
+	home := "/Users/forge"
+	cases := []struct {
+		name string
+		mgmt ManagementRecord
+		want bool
+	}{
+		{
+			"user gui LaunchAgent",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.forge.ezbookkeeping", LaunchdDomain: "gui/501", LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.ezbookkeeping.plist", LaunchdKeepAlive: true},
+			true,
+		},
+		{
+			"user domain LaunchAgent",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.forge.headless", LaunchdDomain: "user/501", LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.headless.plist"},
+			true,
+		},
+		{
+			"global /Library/LaunchAgents rejected",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.vendor.agent", LaunchdDomain: "gui/501", LaunchdPlistPath: "/Library/LaunchAgents/com.vendor.agent.plist", LaunchdKeepAlive: true},
+			false,
+		},
+		{
+			"system /System/Library/LaunchAgents rejected",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.apple.controlcenter", LaunchdDomain: "gui/501", LaunchdPlistPath: "/System/Library/LaunchAgents/com.apple.controlcenter.plist", LaunchdKeepAlive: true},
+			false,
+		},
+		{
+			"path traversal rejected",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.forge.evil", LaunchdDomain: "gui/501", LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/../../evil.plist"},
+			false,
+		},
+		{
+			"different UID domain rejected",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.forge.ezbookkeeping", LaunchdDomain: "gui/502", LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.ezbookkeeping.plist"},
+			false,
+		},
+		{
+			"submitted SMAppService without plist rejected",
+			ManagementRecord{Source: "launchd", LaunchdLabel: "com.openai.sky.dive.agent", LaunchdDomain: "gui/501", LaunchdKeepAlive: true},
+			false,
+		},
+	}
+	for _, tc := range cases {
+		if got := isCurrentUserLaunchAgent(tc.mgmt, home, 501); got != tc.want {
+			t.Fatalf("%s: got %t, want %t", tc.name, got, tc.want)
+		}
+	}
+	if isCurrentUserLaunchAgent(ManagementRecord{
+		Source: "launchd", LaunchdLabel: "com.vendor.agent", LaunchdDomain: "gui/501", LaunchdPlistPath: "/Library/LaunchAgents/com.vendor.agent.plist",
+	}, "/", 501) {
+		t.Fatal("root homeDir '/' must never match /Library/LaunchAgents")
+	}
+
+	t.Run("on-disk symlink and regular plist verification", func(t *testing.T) {
+		fakeHome := t.TempDir()
+		agentsDir := filepath.Join(fakeHome, "Library", "LaunchAgents")
+		if err := os.MkdirAll(agentsDir, 0o700); err != nil {
+			t.Fatalf("mkdir LaunchAgents: %v", err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside.plist")
+		if err := os.WriteFile(outside, []byte("<plist/>"), 0o600); err != nil {
+			t.Fatalf("write outside plist: %v", err)
+		}
+		regular := filepath.Join(agentsDir, "com.example.ok.plist")
+		if err := os.WriteFile(regular, []byte("<plist/>"), 0o600); err != nil {
+			t.Fatalf("write regular plist: %v", err)
+		}
+		symlink := filepath.Join(agentsDir, "com.example.link.plist")
+		if err := os.Symlink(outside, symlink); err != nil {
+			t.Fatalf("create symlink: %v", err)
+		}
+		uid := os.Getuid()
+		if !verifyUserLaunchAgentPlist(regular, fakeHome, uid) {
+			t.Fatal("expected regular user-owned plist inside LaunchAgents to pass")
+		}
+		if verifyUserLaunchAgentPlist(symlink, fakeHome, uid) {
+			t.Fatal("symlink inside LaunchAgents must be rejected")
+		}
+		if verifyUserLaunchAgentPlist(regular, fakeHome, uid+1) {
+			t.Fatal("plist owned by a different UID must be rejected")
+		}
+	})
+}
+
 func TestBuildStopPlanLaunchd(t *testing.T) {
 	started := "Thu Dec 17 15:10:29 2026"
 	owner := "forge"
-	makeProc := func(pid int, name, cmd string) StopProcessRecord {
+	home := "/Users/forge"
+	makeProc := func(pid, parentPID int, name, cmd string) StopProcessRecord {
 		return StopProcessRecord{
-			PID:     pid,
-			Owner:   pointer(owner),
-			Name:    pointer(name),
-			Command: pointer(cmd),
-			Started: pointer(started),
+			PID:       pid,
+			ParentPID: pointer(parentPID),
+			Owner:     pointer(owner),
+			Name:      pointer(name),
+			Command:   pointer(cmd),
+			Started:   pointer(started),
 		}
 	}
 
-	t.Run("KeepAlive LaunchAgent is refused with bootout command", func(t *testing.T) {
-		proc := makeProc(501, "ezbookkeeping", "/Users/forge/Library/Application Support/ezBookkeeping/ezbookkeeping server run")
+	t.Run("current-user KeepAlive LaunchAgent is eligible for launchctl bootout", func(t *testing.T) {
+		proc := makeProc(501, 1, "ezbookkeeping", "/Users/forge/Library/Application Support/ezBookkeeping/ezbookkeeping server run")
 		env := stopPlanEnv{
 			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
 			selfPID:     999,
 			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{501: proc} },
 			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
@@ -277,6 +367,7 @@ func TestBuildStopPlanLaunchd(t *testing.T) {
 						LaunchdDomain:    "gui/501",
 						LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.ezbookkeeping.plist",
 						LaunchdKeepAlive: true,
+						LaunchdJobPID:    501,
 					}, true
 				}
 				return ManagementRecord{}, false
@@ -289,25 +380,59 @@ func TestBuildStopPlanLaunchd(t *testing.T) {
 			Management: ManagementRecord{Source: "unmanaged"},
 		}
 		plan, _ := buildStopPlanWithEnv(service, env)
-		if plan.Decision != "refused" || plan.PlanToken != "" || len(plan.GracefulPlan.PIDs) != 0 {
-			t.Fatalf("expected refused plan, got decision=%s pids=%v reasons=%v", plan.Decision, plan.GracefulPlan.PIDs, plan.Reasons)
+		if plan.Decision != "eligible" || plan.Scope != "launchd" || plan.GracefulPlan.Signal != "launchctl bootout" {
+			t.Fatalf("expected eligible launchd plan, got decision=%s scope=%s signal=%q reasons=%v", plan.Decision, plan.Scope, plan.GracefulPlan.Signal, plan.Reasons)
 		}
-		if plan.SuggestedCommand != "launchctl bootout gui/501/com.forge.ezbookkeeping" {
-			t.Fatalf("suggestedCommand = %q", plan.SuggestedCommand)
+		if len(plan.Warnings) != 1 || plan.Warnings[0] != launchdStopWarning {
+			t.Fatalf("warnings = %v, want [%q]", plan.Warnings, launchdStopWarning)
 		}
-		if plan.Service.ManagementSource != "launchd" || plan.Service.LaunchdLabel != "com.forge.ezbookkeeping" {
+		if plan.Service.ManagementSource != "launchd" || plan.Service.LaunchdLabel != "com.forge.ezbookkeeping" || plan.Service.LaunchdDomain != "gui/501" {
 			t.Fatalf("unexpected plan service summary: %#v", plan.Service)
-		}
-		wantReason := "launchd manages this service and restarts it automatically: com.forge.ezbookkeeping"
-		if len(plan.Reasons) != 1 || plan.Reasons[0] != wantReason {
-			t.Fatalf("reasons = %v, want [%q]", plan.Reasons, wantReason)
 		}
 	})
 
-	t.Run("KeepAlive LaunchAgent wrapping desktop app reports launchd reason", func(t *testing.T) {
-		proc := makeProc(502, "T3 HTML Links", "/Users/forge/Applications/T3 HTML Links.app/Contents/MacOS/T3 HTML Links")
+	t.Run("child listener of user LaunchAgent includes parent job PID and listeners", func(t *testing.T) {
+		parent := makeProc(51517, 1, "node", "/opt/homebrew/bin/node /opt/homebrew/lib/node_modules/@agegr/pi-web/bin/pi-web.js")
+		child := makeProc(51523, 51517, "node", "next-server (v16.3.8)")
 		env := stopPlanEnv{
 			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
+			selfPID:     999,
+			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{51517: parent, 51523: child} },
+			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
+			listeners: func() ([]discoveredListener, error) {
+				return []discoveredListener{{PID: 51523, Address: "127.0.0.1", Port: 30141}}, nil
+			},
+		}
+		service := ServiceRecord{
+			ID:       "pi-web",
+			Listener: ListenerRecord{Address: "127.0.0.1", Port: 30141},
+			Process:  ProcessRecord{PID: 51523, Owner: child.Owner, Name: child.Name, Command: child.Command, Started: child.Started},
+			Management: ManagementRecord{
+				Source:           "launchd",
+				LaunchdLabel:     "com.forge.pi-web",
+				LaunchdDomain:    "gui/501",
+				LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.pi-web.plist",
+				LaunchdKeepAlive: true,
+				LaunchdJobPID:    51517,
+			},
+		}
+		plan, _ := buildStopPlanWithEnv(service, env)
+		if plan.Decision != "eligible" || plan.Scope != "launchd" {
+			t.Fatalf("expected eligible launchd plan for child listener, got decision=%s scope=%s reasons=%v", plan.Decision, plan.Scope, plan.Reasons)
+		}
+		if len(plan.GracefulPlan.PIDs) != 2 || plan.GracefulPlan.PIDs[0] != 51523 || plan.GracefulPlan.PIDs[1] != 51517 {
+			t.Fatalf("graceful PIDs = %v, want [51523 51517]", plan.GracefulPlan.PIDs)
+		}
+	})
+
+	t.Run("system-wide /Library/LaunchAgents KeepAlive remains refused with bootout command", func(t *testing.T) {
+		proc := makeProc(502, 1, "agent", "/Library/Application Support/Vendor/agent")
+		env := stopPlanEnv{
+			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
 			selfPID:     999,
 			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{502: proc} },
 			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
@@ -316,32 +441,30 @@ func TestBuildStopPlanLaunchd(t *testing.T) {
 			},
 		}
 		service := ServiceRecord{
-			ID:       "t3-links",
+			ID:       "global-agent",
 			Listener: ListenerRecord{Address: "127.0.0.1", Port: 8123},
 			Process:  ProcessRecord{PID: 502, Owner: proc.Owner, Name: proc.Name, Command: proc.Command, Started: proc.Started},
 			Management: ManagementRecord{
 				Source:           "launchd",
-				LaunchdLabel:     "com.forge.t3-html-links",
+				LaunchdLabel:     "com.vendor.agent",
 				LaunchdDomain:    "gui/501",
-				LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.t3-html-links.plist",
+				LaunchdPlistPath: "/Library/LaunchAgents/com.vendor.agent.plist",
 				LaunchdKeepAlive: true,
+				LaunchdJobPID:    502,
 			},
 		}
 		plan, _ := buildStopPlanWithEnv(service, env)
-		if plan.Decision != "refused" || plan.SuggestedCommand != "launchctl bootout gui/501/com.forge.t3-html-links" {
-			t.Fatalf("unexpected plan: decision=%s suggest=%q reasons=%v", plan.Decision, plan.SuggestedCommand, plan.Reasons)
-		}
-		for _, r := range plan.Reasons {
-			if strings.Contains(r, "desktop application") {
-				t.Fatalf("unexpected contradictory desktop app reason alongside KeepAlive launchd: %v", plan.Reasons)
-			}
+		if plan.Decision != "refused" || plan.SuggestedCommand != "launchctl bootout gui/501/com.vendor.agent" {
+			t.Fatalf("unexpected global LaunchAgent plan: decision=%s suggest=%q reasons=%v", plan.Decision, plan.SuggestedCommand, plan.Reasons)
 		}
 	})
 
 	t.Run("System LaunchAgent stays protected without bootout command", func(t *testing.T) {
-		proc := makeProc(503, "ControlCenter", "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter")
+		proc := makeProc(503, 1, "ControlCenter", "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter")
 		env := stopPlanEnv{
 			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
 			selfPID:     999,
 			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{503: proc} },
 			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
@@ -359,6 +482,7 @@ func TestBuildStopPlanLaunchd(t *testing.T) {
 				LaunchdDomain:    "gui/501",
 				LaunchdPlistPath: "/System/Library/LaunchAgents/com.apple.controlcenter.plist",
 				LaunchdKeepAlive: true,
+				LaunchdJobPID:    503,
 			},
 		}
 		plan, _ := buildStopPlanWithEnv(service, env)
@@ -370,10 +494,12 @@ func TestBuildStopPlanLaunchd(t *testing.T) {
 		}
 	})
 
-	t.Run("non-KeepAlive user LaunchAgent stays eligible for graceful stop", func(t *testing.T) {
-		proc := makeProc(504, "worker", "/opt/homebrew/bin/python3 /Users/forge/worker.py")
+	t.Run("non-KeepAlive user LaunchAgent also uses launchctl bootout", func(t *testing.T) {
+		proc := makeProc(504, 1, "worker", "/opt/homebrew/bin/python3 /Users/forge/worker.py")
 		env := stopPlanEnv{
 			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
 			selfPID:     999,
 			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{504: proc} },
 			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
@@ -391,13 +517,325 @@ func TestBuildStopPlanLaunchd(t *testing.T) {
 				LaunchdDomain:    "gui/501",
 				LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.popcornnn.photo-search.worker.plist",
 				LaunchdKeepAlive: false,
+				LaunchdJobPID:    504,
 			},
 		}
 		plan, _ := buildStopPlanWithEnv(service, env)
-		if plan.Decision != "eligible" || plan.Scope != "standalone" {
-			t.Fatalf("non-KeepAlive LaunchAgent should be eligible: decision=%s scope=%s reasons=%v", plan.Decision, plan.Scope, plan.Reasons)
+		if plan.Decision != "eligible" || plan.Scope != "launchd" || plan.GracefulPlan.Signal != "launchctl bootout" {
+			t.Fatalf("non-KeepAlive user LaunchAgent should use launchctl bootout: decision=%s scope=%s signal=%q reasons=%v", plan.Decision, plan.Scope, plan.GracefulPlan.Signal, plan.Reasons)
 		}
 	})
+
+	t.Run("stale launchd attribution fails closed when fresh lookup fails", func(t *testing.T) {
+		proc := makeProc(505, 1, "ezbookkeeping", "/Users/forge/bin/ezbookkeeping")
+		env := stopPlanEnv{
+			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
+			selfPID:     999,
+			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{505: proc} },
+			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
+			listeners: func() ([]discoveredListener, error) {
+				return []discoveredListener{{PID: 505, Address: "127.0.0.1", Port: 8080}}, nil
+			},
+			launchd: func(int, map[int]StopProcessRecord) (ManagementRecord, bool) {
+				return ManagementRecord{}, false
+			},
+		}
+		service := ServiceRecord{
+			ID:       "stale-launchd",
+			Listener: ListenerRecord{Address: "127.0.0.1", Port: 8080},
+			Process:  ProcessRecord{PID: 505, Owner: proc.Owner, Name: proc.Name, Command: proc.Command, Started: proc.Started},
+			Management: ManagementRecord{
+				Source:           "launchd",
+				LaunchdLabel:     "com.forge.ezbookkeeping",
+				LaunchdDomain:    "gui/501",
+				LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.ezbookkeeping.plist",
+				LaunchdKeepAlive: true,
+				LaunchdJobPID:    505,
+			},
+		}
+		plan, _ := buildStopPlanWithEnv(service, env)
+		if plan.Decision != "refused" || plan.Scope != "" {
+			t.Fatalf("stale launchd lookup must fail closed: decision=%s scope=%s reasons=%v", plan.Decision, plan.Scope, plan.Reasons)
+		}
+		if len(plan.Reasons) == 0 || plan.Reasons[0] != "launchd target identity could not be verified" {
+			t.Fatalf("unexpected reasons: %v", plan.Reasons)
+		}
+	})
+
+	t.Run("launchd tree refuses unverifiable descendant or selfPID", func(t *testing.T) {
+		root := makeProc(506, 1, "wrapper", "/opt/homebrew/bin/node wrapper.js")
+		badChild := StopProcessRecord{PID: 507, ParentPID: pointer(506), Owner: pointer(owner), Name: pointer("worker")}
+		env := stopPlanEnv{
+			currentUser: func() string { return owner },
+			currentUID:  func() int { return 501 },
+			homeDir:     func() string { return home },
+			selfPID:     999,
+			processes:   func() map[int]StopProcessRecord { return map[int]StopProcessRecord{506: root, 507: badChild} },
+			enrich:      func(p StopProcessRecord) StopProcessRecord { return p },
+			listeners: func() ([]discoveredListener, error) {
+				return []discoveredListener{{PID: 506, Address: "127.0.0.1", Port: 8081}}, nil
+			},
+		}
+		service := ServiceRecord{
+			ID:       "bad-tree",
+			Listener: ListenerRecord{Address: "127.0.0.1", Port: 8081},
+			Process:  ProcessRecord{PID: 506, Owner: root.Owner, Name: root.Name, Command: root.Command, Started: root.Started},
+			Management: ManagementRecord{
+				Source:           "launchd",
+				LaunchdLabel:     "com.forge.badtree",
+				LaunchdDomain:    "gui/501",
+				LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.badtree.plist",
+				LaunchdKeepAlive: true,
+				LaunchdJobPID:    506,
+			},
+		}
+		plan, _ := buildStopPlanWithEnv(service, env)
+		if plan.Decision != "refused" {
+			t.Fatalf("unverifiable descendant must refuse launchd stop: %#v", plan)
+		}
+	})
+}
+
+func TestGracefulStopUnloadsUserLaunchAgent(t *testing.T) {
+	service := ServiceRecord{
+		ID:       "svc-launchd-unload",
+		Listener: ListenerRecord{Address: "127.0.0.1", Port: 8080},
+		Process:  ProcessRecord{PID: 51390},
+		Management: ManagementRecord{
+			Source:           "launchd",
+			LaunchdLabel:     "com.forge.ezbookkeeping",
+			LaunchdDomain:    "gui/501",
+			LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.ezbookkeeping.plist",
+			LaunchdKeepAlive: true,
+			LaunchdJobPID:    51390,
+		},
+	}
+	makePlan := func(s ServiceRecord) (StopPlanRecord, string) {
+		return StopPlanRecord{
+			SchemaVersion: 1,
+			Mode:          "dry-run",
+			Decision:      "eligible",
+			Scope:         "launchd",
+			Service: StopServiceSummary{
+				ID:               s.ID,
+				Listener:         s.Listener,
+				ManagementSource: "launchd",
+				LaunchdLabel:     "com.forge.ezbookkeeping",
+				LaunchdDomain:    "gui/501",
+				LaunchdPlistPath: "/Users/forge/Library/LaunchAgents/com.forge.ezbookkeeping.plist",
+				LaunchdKeepAlive: true,
+			},
+			RootProcess: StopProcessRecord{PID: s.Process.PID},
+			GracefulPlan: GracefulStopPlan{
+				Signal: "launchctl bootout",
+				PIDs:   []int{s.Process.PID},
+				VerifyListenersReleased: []StopListenerTarget{
+					{PID: s.Process.PID, Address: s.Listener.Address, Port: s.Listener.Port},
+				},
+			},
+		}, "launchd-bootout-fp"
+	}
+
+	t.Run("bootout succeeds and keeps port released", func(t *testing.T) {
+		manager := newStopManager()
+		manager.settleDelay = 10 * time.Millisecond
+		manager.scan = func() (ScanDocument, error) { return ScanDocument{Services: []ServiceRecord{service}}, nil }
+		manager.buildPlan = makePlan
+		var bootoutTarget string
+		signalCalled := false
+		manager.signalPID = func(int, syscall.Signal) error {
+			signalCalled = true
+			return nil
+		}
+		manager.bootoutLaunchd = func(target string) error {
+			bootoutTarget = target
+			return nil
+		}
+		manager.remainingListeners = func([]StopListenerTarget) []StopListenerTarget { return nil }
+
+		plan, err := manager.createPlan(service.ID)
+		if err != nil || plan.PlanToken == "" {
+			t.Fatalf("createPlan error: %v", err)
+		}
+		res, err := manager.gracefulStop(service.ID, plan.PlanToken, 2)
+		if err != nil {
+			t.Fatalf("gracefulStop error: %v", err)
+		}
+		if signalCalled {
+			t.Fatal("launchd unload must use launchctl bootout instead of raw SIGTERM")
+		}
+		if bootoutTarget != "gui/501/com.forge.ezbookkeeping" {
+			t.Fatalf("bootoutTarget = %q", bootoutTarget)
+		}
+		if !res.Success || !res.ListenersReleased || res.Signal != "launchctl bootout" {
+			t.Fatalf("unexpected bootout result: %#v", res)
+		}
+	})
+
+	t.Run("bootout failure returns partial error without offering force stop", func(t *testing.T) {
+		manager := newStopManager()
+		manager.settleDelay = 10 * time.Millisecond
+		manager.scan = func() (ScanDocument, error) { return ScanDocument{Services: []ServiceRecord{service}}, nil }
+		manager.buildPlan = makePlan
+		manager.bootoutLaunchd = func(string) error { return fmt.Errorf("Boot-out failed: 1: Operation not permitted") }
+		manager.remainingListeners = func(targets []StopListenerTarget) []StopListenerTarget {
+			target := targets[0]
+			target.CurrentPIDs = []int{51390}
+			return []StopListenerTarget{target}
+		}
+		manager.anyPIDAlive = func([]int) bool { return true }
+
+		plan, err := manager.createPlan(service.ID)
+		if err != nil {
+			t.Fatalf("createPlan error: %v", err)
+		}
+		res, err := manager.gracefulStop(service.ID, plan.PlanToken, 0.05)
+		if err != nil {
+			t.Fatalf("gracefulStop error: %v", err)
+		}
+		if res.Success || res.Decision != "partial" || res.ForceStopAvailable {
+			t.Fatalf("expected partial failure without force stop, got %#v", res)
+		}
+		if len(res.Reasons) == 0 || !strings.Contains(res.Reasons[0], "failed to unload LaunchAgent") {
+			t.Fatalf("unexpected reasons: %v", res.Reasons)
+		}
+	})
+
+	t.Run("bootout not-found runs settle check and reports clear error if listener stays up", func(t *testing.T) {
+		manager := newStopManager()
+		manager.settleDelay = 15 * time.Millisecond
+		manager.scan = func() (ScanDocument, error) { return ScanDocument{Services: []ServiceRecord{service}}, nil }
+		manager.buildPlan = makePlan
+		manager.bootoutLaunchd = func(string) error { return errLaunchdServiceNotFound }
+		checks := 0
+		manager.remainingListeners = func([]StopListenerTarget) []StopListenerTarget {
+			checks++
+			return nil
+		}
+
+		plan, err := manager.createPlan(service.ID)
+		if err != nil {
+			t.Fatalf("createPlan error: %v", err)
+		}
+		res, err := manager.gracefulStop(service.ID, plan.PlanToken, 0.2)
+		if err != nil {
+			t.Fatalf("gracefulStop error: %v", err)
+		}
+		if !res.Success || !res.ListenersReleased || checks < 2 {
+			t.Fatalf("expected settle-verified success when already unloaded and port free: res=%#v checks=%d", res, checks)
+		}
+
+		manager.remainingListeners = func(targets []StopListenerTarget) []StopListenerTarget {
+			target := targets[0]
+			target.CurrentPIDs = []int{51390}
+			return []StopListenerTarget{target}
+		}
+		manager.anyPIDAlive = func([]int) bool { return true }
+		plan2, err := manager.createPlan(service.ID)
+		if err != nil {
+			t.Fatalf("createPlan error: %v", err)
+		}
+		res2, err := manager.gracefulStop(service.ID, plan2.PlanToken, 0.05)
+		if err != nil {
+			t.Fatalf("gracefulStop error: %v", err)
+		}
+		if res2.Success || res2.Decision != "partial" || len(res2.Reasons) == 0 || res2.Reasons[0] != "LaunchAgent was already unloaded, but its listener is still running" {
+			t.Fatalf("expected explicit partial error when unloaded but listener still active: %#v", res2)
+		}
+	})
+}
+
+func TestLiveKeepAliveLaunchAgentBootout(t *testing.T) {
+	if os.Getenv("PORT_TOOLS_TEST_LIVE_LAUNCHD") != "1" {
+		t.Skip("set PORT_TOOLS_TEST_LIVE_LAUNCHD=1 to run live launchctl bootstrap/bootout verification")
+	}
+	pythonPath, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not available")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Fatal("cannot resolve home dir")
+	}
+	reservation, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve port: %v", err)
+	}
+	port := reservation.Addr().(*net.TCPAddr).Port
+	_ = reservation.Close()
+
+	label := fmt.Sprintf("xyz.popcornnn.porttools.selftest.%d", os.Getpid())
+	domain := fmt.Sprintf("gui/%d", os.Getuid())
+	plistPath := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
+	plistBody := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>%s</string>
+	<key>KeepAlive</key><true/>
+	<key>RunAtLoad</key><true/>
+	<key>ProgramArguments</key>
+	<array>
+		<string>%s</string>
+		<string>-m</string>
+		<string>http.server</string>
+		<string>%d</string>
+		<string>--bind</string>
+		<string>127.0.0.1</string>
+	</array>
+</dict>
+</plist>
+`, label, pythonPath, port)
+	if err := os.WriteFile(plistPath, []byte(plistBody), 0o600); err != nil {
+		t.Fatalf("write plist: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("/bin/launchctl", "bootout", domain+"/"+label).Run()
+		_ = os.Remove(plistPath)
+	})
+	if out, err := exec.Command("/bin/launchctl", "bootstrap", domain, plistPath).CombinedOutput(); err != nil {
+		t.Fatalf("launchctl bootstrap failed: %v (%s)", err, string(out))
+	}
+
+	var target ServiceRecord
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		doc, scanErr := scanServices()
+		if scanErr == nil {
+			for _, svc := range doc.Services {
+				if svc.Listener.Port == port && svc.Management.Source == "launchd" && svc.Management.LaunchdLabel == label {
+					target = svc
+					break
+				}
+			}
+		}
+		if target.ID != "" {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if target.ID == "" {
+		t.Fatalf("temporary KeepAlive LaunchAgent %s on port %d was not discovered", label, port)
+	}
+
+	manager := newStopManager()
+	plan, err := manager.createPlan(target.ID)
+	if err != nil || plan.Decision != "eligible" || plan.Scope != "launchd" || plan.PlanToken == "" {
+		t.Fatalf("expected eligible launchd plan, got err=%v plan=%#v", err, plan)
+	}
+	res, err := manager.gracefulStop(target.ID, plan.PlanToken, 5)
+	if err != nil {
+		t.Fatalf("gracefulStop error: %v", err)
+	}
+	if !res.Success || !res.ListenersReleased || res.Signal != "launchctl bootout" {
+		t.Fatalf("expected live launchd bootout success, got %#v", res)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if remaining := remainingStopListeners(plan.GracefulPlan.VerifyListenersReleased); len(remaining) != 0 {
+		t.Fatalf("LaunchAgent respawned after bootout: %#v", remaining)
+	}
 }
 
 func TestStableLogicalIDPreservesIdentityAcrossLaunchdAttribution(t *testing.T) {

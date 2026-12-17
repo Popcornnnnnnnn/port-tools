@@ -103,7 +103,8 @@
               "launchdLabel": { "type": "string" },
               "launchdDomain": { "type": "string" },
               "launchdPlistPath": { "type": "string" },
-              "launchdKeepAlive": { "type": "boolean" }
+              "launchdKeepAlive": { "type": "boolean" },
+              "launchdJobPid": { "type": "integer" }
             }
           },
           "observation": {
