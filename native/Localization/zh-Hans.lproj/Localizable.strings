@@ -160,3 +160,7 @@
 "Service checked" = "已重新探测服务";
 "Could not re-probe this service. Check the latest inventory." = "无法重新探测该服务，请查看最新列表。";
 "Multiple projects match this process. Port Tools cannot safely choose one." = "此进程关联了多个项目，无法确认归属，已拒绝停止。";
+"LaunchAgent" = "LaunchAgent";
+"launchd manages this service (%@) with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it." = "该服务由 launchd（%@）以 KeepAlive 方式托管，直接停止进程会自动重启。请卸载此 LaunchAgent。";
+"launchd manages this service with KeepAlive, so stopping the process restarts it automatically. Unload the LaunchAgent to stop it." = "该服务由 launchd 以 KeepAlive 方式托管，直接停止进程会自动重启。请卸载此 LaunchAgent。";
+"The process exited, but a supervisor or parent process immediately restarted it on the same port." = "进程已退出，但守护进程或父进程立即在同一端口重新启动了它。";

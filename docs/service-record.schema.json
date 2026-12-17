@@ -94,7 +94,16 @@
             "type": "object",
             "required": ["source"],
             "properties": {
-              "source": { "enum": ["unmanaged", "docker", "launchd", "homebrew", "port-tools"] }
+              "source": { "enum": ["unmanaged", "docker", "launchd", "homebrew", "port-tools"] },
+              "containerId": { "type": "string" },
+              "containerName": { "type": "string" },
+              "image": { "type": "string" },
+              "containerPort": { "type": "string" },
+              "labels": { "type": "object" },
+              "launchdLabel": { "type": "string" },
+              "launchdDomain": { "type": "string" },
+              "launchdPlistPath": { "type": "string" },
+              "launchdKeepAlive": { "type": "boolean" }
             }
           },
           "observation": {

@@ -76,6 +76,10 @@ struct ManagementRecord: Codable, Sendable {
     let source: String
     let containerName: String?
     let labels: [String: String]?
+    let launchdLabel: String?
+    let launchdDomain: String?
+    let launchdPlistPath: String?
+    let launchdKeepAlive: Bool?
 }
 
 struct RouteRecord: Codable, Sendable {

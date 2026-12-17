@@ -327,6 +327,7 @@ func serviceSearchText(_ service: ServiceRecord) -> String {
         serviceName(service),
         containerServiceName(service),
         service.management?.source == "docker" ? service.management?.containerName : nil,
+        service.management?.source == "launchd" ? service.management?.launchdLabel : nil,
         String(service.listener.port),
         service.listener.address,
         service.project?.name,
@@ -622,6 +623,14 @@ struct ServiceDetailView: View {
                         if let containerName = containerServiceName(service) ?? service.management?.containerName?.trimmingCharacters(in: .whitespacesAndNewlines),
                            !containerName.isEmpty {
                             ServiceDetailRow(label: "Container", value: containerName)
+                        }
+                        if service.management?.source == "launchd",
+                           let launchdLabel = service.management?.launchdLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !launchdLabel.isEmpty {
+                            let value = service.management?.launchdKeepAlive == true
+                                ? "\(launchdLabel) · KeepAlive"
+                                : launchdLabel
+                            ServiceDetailRow(label: "LaunchAgent", value: value, monospaced: true)
                         }
                         ServiceDetailRow(label: "Command", value: service.process.command ?? "Unknown", monospaced: true)
                     }

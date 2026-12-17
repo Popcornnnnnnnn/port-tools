@@ -67,6 +67,7 @@ type StopServiceSummary struct {
 	ApplicationRoot  string         `json:"applicationRoot,omitempty"`
 	ManagementSource string         `json:"managementSource"`
 	ContainerName    string         `json:"containerName,omitempty"`
+	LaunchdLabel     string         `json:"launchdLabel,omitempty"`
 }
 
 type StopPlanRecord struct {
@@ -157,11 +158,16 @@ type storedForcePlan struct {
 }
 
 type stopManager struct {
-	mutex            sync.Mutex
-	plans            map[string]storedStopPlan
-	gracefulAttempts map[string]storedGracefulAttempt
-	forcePlans       map[string]storedForcePlan
-	scan             func() (ScanDocument, error)
+	mutex              sync.Mutex
+	plans              map[string]storedStopPlan
+	gracefulAttempts   map[string]storedGracefulAttempt
+	forcePlans         map[string]storedForcePlan
+	scan               func() (ScanDocument, error)
+	settleDelay        time.Duration
+	remainingListeners func([]StopListenerTarget) []StopListenerTarget
+	anyPIDAlive        func([]int) bool
+	signalPID          func(int, syscall.Signal) error
+	buildPlan          func(ServiceRecord) (StopPlanRecord, string)
 }
 
 func newStopManager() *stopManager {
@@ -169,6 +175,7 @@ func newStopManager() *stopManager {
 		plans:            map[string]storedStopPlan{},
 		gracefulAttempts: map[string]storedGracefulAttempt{},
 		forcePlans:       map[string]storedForcePlan{},
+		settleDelay:      500 * time.Millisecond,
 	}
 }
 
@@ -275,7 +282,10 @@ func valueOrEmpty(value *string) string {
 	return *value
 }
 
-const standaloneStopWarning = "target is a standalone process not linked to a Git repository; verify the command before stopping"
+const (
+	standaloneStopWarning = "target is a standalone process not linked to a Git repository; verify the command before stopping"
+	restartedStopReason   = "process exited, but a supervisor or parent process restarted a new listener on the same port"
+)
 
 type stopPlanEnv struct {
 	currentUser func() string
@@ -283,6 +293,7 @@ type stopPlanEnv struct {
 	processes   func() map[int]StopProcessRecord
 	enrich      func(StopProcessRecord) StopProcessRecord
 	listeners   func() ([]discoveredListener, error)
+	launchd     func(int, map[int]StopProcessRecord) (ManagementRecord, bool)
 }
 
 func defaultStopPlanEnv() stopPlanEnv {
@@ -292,6 +303,7 @@ func defaultStopPlanEnv() stopPlanEnv {
 		processes:   basicProcessSnapshot,
 		enrich:      enrichStopProcess,
 		listeners:   discoverListeners,
+		launchd:     launchdMetadataForPIDFresh,
 	}
 }
 
@@ -405,10 +417,24 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	if service.Application != nil {
 		applicationRoot = service.Application.Root
 	}
-	managementSource := stopManagementSource(service)
+	currentUser := env.currentUser()
+	processes := env.processes()
+	management := service.Management
+	if management.Source != "docker" && env.launchd != nil {
+		if liveLaunchd, ok := env.launchd(service.Process.PID, processes); ok {
+			management = liveLaunchd
+		}
+	}
+	serviceWithManagement := service
+	serviceWithManagement.Management = management
+	managementSource := stopManagementSource(serviceWithManagement)
 	containerName := ""
 	if managementSource == "docker" {
-		containerName = strings.TrimPrefix(strings.TrimSpace(service.Management.ContainerName), "/")
+		containerName = strings.TrimPrefix(strings.TrimSpace(management.ContainerName), "/")
+	}
+	launchdLabel := ""
+	if managementSource == "launchd" {
+		launchdLabel = strings.TrimSpace(management.LaunchdLabel)
 	}
 	plan := StopPlanRecord{
 		SchemaVersion: 1,
@@ -417,7 +443,8 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 		Reasons:       []string{},
 		Service: StopServiceSummary{
 			ID: service.ID, Listener: service.Listener, ProjectRoot: projectRoot,
-			ApplicationRoot: applicationRoot, ManagementSource: managementSource, ContainerName: containerName,
+			ApplicationRoot: applicationRoot, ManagementSource: managementSource,
+			ContainerName: containerName, LaunchdLabel: launchdLabel,
 		},
 		Descendants:  []StopProcessRecord{},
 		Exclusions:   []StopProcessRecord{},
@@ -425,8 +452,6 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 		ForcePlan:    ForceStopPlan{Signal: "SIGKILL", AllowedInThisAction: false, RequiresSeparateExplicitAction: true},
 	}
 
-	currentUser := env.currentUser()
-	processes := env.processes()
 	root, exists := processes[service.Process.PID]
 	if exists {
 		root = env.enrich(root)
@@ -446,13 +471,23 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	}
 	if managementSource == "docker" {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "Docker-published services must be managed through the container, not its daemon")
-		plan.SuggestedCommand = suggestedDockerStopCommand(service.Management)
+		plan.SuggestedCommand = suggestedDockerStopCommand(management)
 	}
 
 	scannedCmd, freshCmd := valueOrEmpty(service.Process.Command), valueOrEmpty(root.Command)
-	isSystemService := isSystemServiceCommand(scannedCmd) || (exists && isSystemServiceCommand(freshCmd))
+	isSystemLaunchd := managementSource == "launchd" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(management.LaunchdPlistPath)), "/system/")
+	isSystemService := isSystemServiceCommand(scannedCmd) || (exists && isSystemServiceCommand(freshCmd)) || isSystemLaunchd
 	if isSystemService {
 		plan.Reasons = appendUniqueReason(plan.Reasons, "target is a macOS system service")
+	}
+	isKeepAliveLaunchd := managementSource == "launchd" && management.LaunchdKeepAlive && !isSystemService
+	if isKeepAliveLaunchd {
+		reason := "launchd manages this service and restarts it automatically"
+		if launchdLabel != "" {
+			reason += ": " + launchdLabel
+		}
+		plan.Reasons = appendUniqueReason(plan.Reasons, reason)
+		plan.SuggestedCommand = suggestedLaunchdStopCommand(management)
 	}
 	for _, hint := range []string{sharedRuntime(service.Process.Name, service.Process.Command), sharedRuntime(root.Name, root.Command)} {
 		if hint != "" {
@@ -460,7 +495,7 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 			break
 		}
 	}
-	if managementSource != "docker" && !isSystemService {
+	if managementSource != "docker" && !isSystemService && !isKeepAliveLaunchd {
 		appName := ""
 		if exists {
 			appName = desktopAppBundleName(freshCmd)
@@ -589,12 +624,78 @@ func buildStopPlanWithEnv(service ServiceRecord, env stopPlanEnv) (StopPlanRecor
 	return plan, hex.EncodeToString(digest[:])
 }
 
+func (manager *stopManager) buildPlanFor(service ServiceRecord) (StopPlanRecord, string) {
+	if manager.buildPlan != nil {
+		return manager.buildPlan(service)
+	}
+	return buildStopPlan(service)
+}
+
+func (manager *stopManager) checkRemainingListeners(targets []StopListenerTarget) []StopListenerTarget {
+	if manager.remainingListeners != nil {
+		return manager.remainingListeners(targets)
+	}
+	return remainingStopListeners(targets)
+}
+
+func defaultAnyPIDAlive(pids []int) bool {
+	for _, pid := range pids {
+		if pid <= 0 {
+			continue
+		}
+		err := syscall.Kill(pid, 0)
+		if err == nil || errors.Is(err, syscall.EPERM) {
+			return true
+		}
+	}
+	return false
+}
+
+func (manager *stopManager) pidsAlive(pids []int) bool {
+	if manager.anyPIDAlive != nil {
+		return manager.anyPIDAlive(pids)
+	}
+	return defaultAnyPIDAlive(pids)
+}
+
+func (manager *stopManager) sendSignal(pid int, sig syscall.Signal) error {
+	if manager.signalPID != nil {
+		return manager.signalPID(pid, sig)
+	}
+	return syscall.Kill(pid, sig)
+}
+
+// listenersRespawned reports true when every signaled process has already
+// exited, yet one or more target ports are already owned by different PIDs.
+func (manager *stopManager) listenersRespawned(remaining []StopListenerTarget, plannedPIDs []int) bool {
+	if len(remaining) == 0 || len(plannedPIDs) == 0 || manager.pidsAlive(plannedPIDs) {
+		return false
+	}
+	plannedSet := make(map[int]bool, len(plannedPIDs))
+	for _, pid := range plannedPIDs {
+		plannedSet[pid] = true
+	}
+	sawReplacement := false
+	for _, target := range remaining {
+		if len(target.CurrentPIDs) == 0 {
+			return false
+		}
+		for _, currentPID := range target.CurrentPIDs {
+			if plannedSet[currentPID] {
+				return false
+			}
+			sawReplacement = true
+		}
+	}
+	return sawReplacement
+}
+
 func (manager *stopManager) createPlan(serviceID string) (StopPlanRecord, error) {
 	service, err := manager.findServiceByID(serviceID)
 	if err != nil {
 		return StopPlanRecord{}, err
 	}
-	plan, fingerprint := buildStopPlan(service)
+	plan, fingerprint := manager.buildPlanFor(service)
 	if plan.Decision != "eligible" {
 		return plan, nil
 	}
@@ -668,14 +769,14 @@ func (manager *stopManager) gracefulStop(serviceID, token string, timeoutSeconds
 		result.Reasons = append(result.Reasons, "target disappeared during final revalidation")
 		return result, nil
 	}
-	confirmation, fingerprint := buildStopPlan(service)
+	confirmation, fingerprint := manager.buildPlanFor(service)
 	if confirmation.Decision != "eligible" || fingerprint != stored.Fingerprint {
 		result.Decision = "refused"
 		result.Reasons = append(result.Reasons, "target process tree changed during final revalidation")
 		return result, nil
 	}
 	for _, pid := range confirmation.GracefulPlan.PIDs {
-		if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		if err := manager.sendSignal(pid, syscall.SIGTERM); err != nil {
 			if errors.Is(err, syscall.ESRCH) {
 				continue
 			}
@@ -692,28 +793,45 @@ func (manager *stopManager) gracefulStop(serviceID, token string, timeoutSeconds
 		result.SignaledPIDs = append(result.SignaledPIDs, pid)
 	}
 	deadline := time.Now().Add(time.Duration(timeoutSeconds * float64(time.Second)))
-	remaining := remainingStopListeners(confirmation.GracefulPlan.VerifyListenersReleased)
+	remaining := manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
 	for len(remaining) > 0 && time.Now().Before(deadline) {
+		if manager.listenersRespawned(remaining, confirmation.GracefulPlan.PIDs) {
+			break
+		}
 		time.Sleep(100 * time.Millisecond)
-		remaining = remainingStopListeners(confirmation.GracefulPlan.VerifyListenersReleased)
+		remaining = manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
+	}
+	if len(remaining) == 0 && result.SignalSent && manager.settleDelay > 0 {
+		time.Sleep(manager.settleDelay)
+		remaining = manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
 	}
 	result.RemainingListeners = remaining
 	result.ListenersReleased = len(remaining) == 0
+	if result.Decision == "eligible" && manager.listenersRespawned(remaining, confirmation.GracefulPlan.PIDs) {
+		result.Decision = "restarted"
+		result.Reasons = appendUniqueReason(result.Reasons, restartedStopReason)
+	}
 	result.Success = result.Decision == "eligible" && result.ListenersReleased
 	if result.Decision == "eligible" && result.SignalSent && !result.ListenersReleased {
-		attemptTokenBytes := make([]byte, 32)
-		if _, err := rand.Read(attemptTokenBytes); err == nil {
-			attemptToken := hex.EncodeToString(attemptTokenBytes)
-			result.ForceStopAvailable = true
-			result.GracefulAttemptToken = attemptToken
-			manager.mutex.Lock()
-			manager.gracefulAttempts[attemptToken] = storedGracefulAttempt{
-				ServiceID:   serviceID,
-				Fingerprint: fingerprint,
-				Plan:        confirmation,
-				ExpiresAt:   time.Now().Add(2 * time.Minute),
+		if confirmation.Service.ManagementSource != "unmanaged" {
+			result.Reasons = appendUniqueReason(result.Reasons, "force stop is limited to unmanaged current-user processes")
+		} else if len(confirmation.Exclusions) > 0 {
+			result.Reasons = appendUniqueReason(result.Reasons, "force stop is refused because one or more related processes have ambiguous ownership")
+		} else {
+			attemptTokenBytes := make([]byte, 32)
+			if _, err := rand.Read(attemptTokenBytes); err == nil {
+				attemptToken := hex.EncodeToString(attemptTokenBytes)
+				result.ForceStopAvailable = true
+				result.GracefulAttemptToken = attemptToken
+				manager.mutex.Lock()
+				manager.gracefulAttempts[attemptToken] = storedGracefulAttempt{
+					ServiceID:   serviceID,
+					Fingerprint: fingerprint,
+					Plan:        confirmation,
+					ExpiresAt:   time.Now().Add(2 * time.Minute),
+				}
+				manager.mutex.Unlock()
 			}
-			manager.mutex.Unlock()
 		}
 	}
 	return result, nil
@@ -771,7 +889,7 @@ func (manager *stopManager) createForcePlan(serviceID, gracefulAttemptToken stri
 		record.Reasons = append(record.Reasons, "force stop is refused because one or more related processes have ambiguous ownership")
 		return record, nil
 	}
-	remaining := remainingStopListeners(attempt.Plan.GracefulPlan.VerifyListenersReleased)
+	remaining := manager.checkRemainingListeners(attempt.Plan.GracefulPlan.VerifyListenersReleased)
 	if len(remaining) == 0 {
 		record.Decision = "refused"
 		record.Reasons = append(record.Reasons, "listeners were already released")
@@ -783,7 +901,7 @@ func (manager *stopManager) createForcePlan(serviceID, gracefulAttemptToken stri
 		record.Reasons = append(record.Reasons, "target disappeared before force-stop review")
 		return record, nil
 	}
-	confirmation, fingerprint := buildStopPlan(service)
+	confirmation, fingerprint := manager.buildPlanFor(service)
 	if confirmation.Decision != "eligible" || fingerprint != attempt.Fingerprint {
 		record.Decision = "refused"
 		record.Reasons = append(record.Reasons, "target process tree changed after graceful stop")
@@ -839,14 +957,14 @@ func (manager *stopManager) forceStop(serviceID, token string) (ForceStopResult,
 		result.Reasons = append(result.Reasons, "target disappeared during force-stop revalidation")
 		return result, nil
 	}
-	confirmation, fingerprint := buildStopPlan(service)
+	confirmation, fingerprint := manager.buildPlanFor(service)
 	if confirmation.Decision != "eligible" || fingerprint != stored.Fingerprint {
 		result.Decision = "refused"
 		result.Reasons = append(result.Reasons, "target process tree changed during force-stop revalidation")
 		return result, nil
 	}
 	for _, pid := range confirmation.GracefulPlan.PIDs {
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		if err := manager.sendSignal(pid, syscall.SIGKILL); err != nil {
 			if errors.Is(err, syscall.ESRCH) {
 				continue
 			}
@@ -859,13 +977,24 @@ func (manager *stopManager) forceStop(serviceID, token string) (ForceStopResult,
 		result.SignaledPIDs = append(result.SignaledPIDs, pid)
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	remaining := remainingStopListeners(confirmation.GracefulPlan.VerifyListenersReleased)
+	remaining := manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
 	for len(remaining) > 0 && time.Now().Before(deadline) {
+		if manager.listenersRespawned(remaining, confirmation.GracefulPlan.PIDs) {
+			break
+		}
 		time.Sleep(100 * time.Millisecond)
-		remaining = remainingStopListeners(confirmation.GracefulPlan.VerifyListenersReleased)
+		remaining = manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
+	}
+	if len(remaining) == 0 && result.SignalSent && manager.settleDelay > 0 {
+		time.Sleep(manager.settleDelay)
+		remaining = manager.checkRemainingListeners(confirmation.GracefulPlan.VerifyListenersReleased)
 	}
 	result.RemainingListeners = remaining
 	result.ListenersReleased = len(remaining) == 0
+	if result.Decision == "eligible" && manager.listenersRespawned(remaining, confirmation.GracefulPlan.PIDs) {
+		result.Decision = "restarted"
+		result.Reasons = appendUniqueReason(result.Reasons, restartedStopReason)
+	}
 	result.Success = result.Decision == "eligible" && result.ForceStopPerformed && result.ListenersReleased
 	return result, nil
 }
