@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8">
+<h2>Port Tools 1.0.10</h2>
+<p>Stopping a current-user <code>launchd</code> LaunchAgent (including <code>KeepAlive</code> services and child listeners) now unloads it for the current login session via <code>launchctl bootout</code> so it stays stopped instead of restarting automatically.</p>
+<p>The stop review sheet now shows the LaunchAgent label, job PID, listener PID, and related processes before unloading, while keeping system and global LaunchAgents protected.</p>
+<div lang="zh-CN">
+<p>停止当前用户的 <code>launchd</code> LaunchAgent（包括启用 <code>KeepAlive</code> 的服务及其子进程监听端口）时，Port Tools 现会默认通过 <code>launchctl bootout</code> 在当前登录会话中卸载它，确保停止后不会自动重启。</p>
+<p>停止确认页现会清晰展示 LaunchAgent 标签、主进程 PID、监听 PID 与关联进程，同时继续保护系统级与全局 LaunchAgent。</p>
+</div>
