@@ -86,6 +86,7 @@ type ManagementRecord struct {
 	LaunchdDomain    string            `json:"launchdDomain,omitempty"`
 	LaunchdPlistPath string            `json:"launchdPlistPath,omitempty"`
 	LaunchdKeepAlive bool              `json:"launchdKeepAlive,omitempty"`
+	LaunchdJobPID    int               `json:"launchdJobPid,omitempty"`
 }
 
 type RouteRecord struct {

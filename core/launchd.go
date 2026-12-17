@@ -1,14 +1,22 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
+
+var errLaunchdServiceNotFound = errors.New("launchd service is no longer loaded")
 
 type launchdJobMetadata struct {
 	Label               string
@@ -165,7 +173,7 @@ func parseLaunchctlPrint(label, defaultDomain, output string) (launchdJobMetadat
 	return meta, meta.Type != ""
 }
 
-func launchdJobFromMetadata(meta launchdJobMetadata, depth int) (ManagementRecord, bool) {
+func launchdJobFromMetadata(meta launchdJobMetadata, jobPID, depth int) (ManagementRecord, bool) {
 	switch meta.Type {
 	case "LaunchAgent":
 	case "Submitted":
@@ -188,6 +196,7 @@ func launchdJobFromMetadata(meta launchdJobMetadata, depth int) (ManagementRecor
 		LaunchdDomain:    meta.Domain,
 		LaunchdPlistPath: meta.PlistPath,
 		LaunchdKeepAlive: meta.KeepAlive,
+		LaunchdJobPID:    jobPID,
 	}, true
 }
 
@@ -215,7 +224,7 @@ func resolveLaunchdForPID(
 			if !ok {
 				return ManagementRecord{}, false
 			}
-			return launchdJobFromMetadata(meta, depth)
+			return launchdJobFromMetadata(meta, current, depth)
 		}
 		parent, hasParent := ppids[current]
 		if !hasParent || parent <= 1 {
@@ -357,6 +366,103 @@ func launchdMetadataForPIDFresh(pid int, processes map[int]StopProcessRecord) (M
 		return inspectLaunchdJob(label, jobPID, true)
 	}
 	return resolveLaunchdForPID(pid, jobs, ppids, inspect)
+}
+
+func currentUserHomeDir() string {
+	if current, err := user.LookupId(strconv.Itoa(os.Getuid())); err == nil && strings.TrimSpace(current.HomeDir) != "" {
+		return current.HomeDir
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+func isCurrentUserLaunchAgent(management ManagementRecord, homeDir string, uid int) bool {
+	if management.Source != "launchd" || uid < 0 {
+		return false
+	}
+	label := strings.TrimSpace(management.LaunchdLabel)
+	if label == "" || !launchdLabelPattern.MatchString(label) {
+		return false
+	}
+	domain := strings.TrimSpace(management.LaunchdDomain)
+	if domain != fmt.Sprintf("gui/%d", uid) && domain != fmt.Sprintf("user/%d", uid) {
+		return false
+	}
+	home := filepath.Clean(strings.TrimSpace(homeDir))
+	plistPath := strings.TrimSpace(management.LaunchdPlistPath)
+	if home == "" || home == "/" || !filepath.IsAbs(home) || plistPath == "" || !filepath.IsAbs(plistPath) {
+		return false
+	}
+	agentsDir := filepath.Clean(filepath.Join(home, "Library", "LaunchAgents"))
+	cleanPlist := filepath.Clean(plistPath)
+	rel, err := filepath.Rel(agentsDir, cleanPlist)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return strings.HasSuffix(strings.ToLower(cleanPlist), ".plist")
+}
+
+// verifyUserLaunchAgentPlist enforces on-disk boundaries so symlinks or
+// non-user-owned plists inside ~/Library/LaunchAgents cannot bypass the
+// /Library/LaunchAgents or /System/Library/LaunchAgents restrictions.
+func verifyUserLaunchAgentPlist(plistPath, homeDir string, uid int) bool {
+	home := filepath.Clean(strings.TrimSpace(homeDir))
+	if home == "" || home == "/" || !filepath.IsAbs(home) || uid < 0 {
+		return false
+	}
+	agentsDir := filepath.Clean(filepath.Join(home, "Library", "LaunchAgents"))
+	cleanPlist := filepath.Clean(strings.TrimSpace(plistPath))
+	info, err := os.Lstat(cleanPlist)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != uid {
+		return false
+	}
+	realAgentsDir, err := filepath.EvalSymlinks(agentsDir)
+	if err != nil {
+		return false
+	}
+	realPlist, err := filepath.EvalSymlinks(cleanPlist)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(realAgentsDir, realPlist)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
+}
+
+func launchdBootoutTarget(management ManagementRecord, homeDir string, uid int) (string, bool) {
+	if !isCurrentUserLaunchAgent(management, homeDir, uid) {
+		return "", false
+	}
+	return strings.TrimSpace(management.LaunchdDomain) + "/" + strings.TrimSpace(management.LaunchdLabel), true
+}
+
+func bootoutLaunchdService(target string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/launchctl", "bootout", target)
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 3 {
+		return errLaunchdServiceNotFound
+	}
+	detail := strings.TrimSpace(string(output))
+	if detail == "" {
+		return err
+	}
+	if strings.Contains(strings.ToLower(detail), "could not find specified service") ||
+		strings.Contains(strings.ToLower(detail), "no such process") {
+		return errLaunchdServiceNotFound
+	}
+	return fmt.Errorf("%s", detail)
 }
 
 func suggestedLaunchdStopCommand(management ManagementRecord) string {

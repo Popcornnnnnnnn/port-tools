@@ -723,6 +723,62 @@ struct StopConfirmationView: View {
         isEligible && review.plan.scope == "standalone"
     }
 
+    private var isLaunchd: Bool {
+        isEligible && review.plan.scope == "launchd"
+    }
+
+    private var displayLaunchdLabel: String? {
+        for candidate in [review.plan.service?.launchdLabel, review.service.management?.launchdLabel] {
+            if let value = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    private var displayLaunchdJobPID: Int? {
+        guard isLaunchd else { return nil }
+        for candidate in [review.plan.service?.launchdJobPid, review.service.management?.launchdJobPid] {
+            if let pid = candidate, pid > 1, pid != review.plan.rootProcess.pid {
+                return pid
+            }
+        }
+        return nil
+    }
+
+    private var relatedProcessesSummary: String? {
+        guard !review.plan.descendants.isEmpty else { return nil }
+        return review.plan.descendants.map { process in
+            if let name = process.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return "\(process.pid) (\(name))"
+            }
+            return String(process.pid)
+        }.joined(separator: ", ")
+    }
+
+    private var confirmationTitle: String {
+        if !isEligible { return "Cannot stop this service safely" }
+        if isLaunchd { return "Stop service and prevent auto-restart?" }
+        if isStandalone { return "Stop standalone process?" }
+        return "Stop this service?"
+    }
+
+    private var confirmationSubtitle: String {
+        if isLaunchd {
+            return "Port Tools will unload this LaunchAgent for this login session with launchctl bootout so it will not restart automatically."
+        }
+        if isStandalone {
+            return "Port Tools will send SIGTERM to the processes listed below."
+        }
+        return "Port Tools revalidates this exact process tree before sending SIGTERM."
+    }
+
+    private var confirmButtonTitle: String {
+        if isLaunchd { return "Stop & unload" }
+        if isStandalone { return "Stop process" }
+        return "Stop service"
+    }
+
     private var displayCommand: String? {
         for candidate in [review.plan.rootProcess.command, review.service.process.command] {
             if let value = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
@@ -757,19 +813,15 @@ struct StopConfirmationView: View {
                     .font(.system(size: 24))
                     .foregroundStyle((isEligible && !isStandalone) ? .red : .orange)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(portToolsString(isEligible ? (isStandalone ? "Stop standalone process?" : "Stop this service?") : "Cannot stop this service safely"))
+                    Text(portToolsString(confirmationTitle))
                         .font(.headline)
-                    Text(
-                        isStandalone
-                            ? portToolsString("Port Tools will send SIGTERM to the processes listed below.")
-                            : portToolsString("Port Tools revalidates this exact process tree before sending SIGTERM.")
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(portToolsString(confirmationSubtitle))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
-            if isStandalone, let warnings = review.plan.warnings, !warnings.isEmpty {
+            if (isStandalone || isLaunchd), let warnings = review.plan.warnings, !warnings.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(warnings, id: \.self) { warning in
                         Label(portToolsStopIssue(warning).message, systemImage: "exclamationmark.triangle")
@@ -788,7 +840,18 @@ struct StopConfirmationView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 ServiceDetailRow(label: "Service", value: serviceName(review.service))
-                ServiceDetailRow(label: "Root PID", value: String(review.plan.rootProcess.pid), monospaced: true)
+                if let displayLaunchdLabel {
+                    ServiceDetailRow(label: "LaunchAgent", value: displayLaunchdLabel, monospaced: true)
+                }
+                if let displayLaunchdJobPID {
+                    ServiceDetailRow(label: "LaunchAgent PID", value: String(displayLaunchdJobPID), monospaced: true)
+                    ServiceDetailRow(label: "Listener PID", value: String(review.plan.rootProcess.pid), monospaced: true)
+                } else {
+                    ServiceDetailRow(label: "Root PID", value: String(review.plan.rootProcess.pid), monospaced: true)
+                }
+                if let relatedProcessesSummary {
+                    ServiceDetailRow(label: "Related processes", value: relatedProcessesSummary, monospaced: true, lineLimit: 3)
+                }
                 if let displayCommand {
                     ServiceDetailRow(label: "Command", value: displayCommand, monospaced: true, lineLimit: 4)
                 }
@@ -861,7 +924,7 @@ struct StopConfirmationView: View {
                 Button(isEligible ? "Cancel" : "Done") { dismiss() }
                     .disabled(isStopping)
                 if isEligible {
-                    Button(portToolsString(isStandalone ? "Stop process" : "Stop service"), role: .destructive) { onConfirm() }
+                    Button(portToolsString(confirmButtonTitle), role: .destructive) { onConfirm() }
                         .disabled(isStopping)
                 }
             }
@@ -3257,7 +3320,11 @@ struct InventoryView: View {
             switch result {
             case .success(let stopResult) where stopResult.success:
                 if evidenceService != nil { hideServiceDetails() }
-                showMessage("Service stopped and listener released")
+                showMessage(portToolsString(
+                    review.plan.scope == "launchd"
+                        ? "Service stopped and LaunchAgent unloaded"
+                        : "Service stopped and listener released"
+                ))
             case .success(let stopResult):
                 if stopResult.forceStopAvailable, let token = stopResult.gracefulAttemptToken {
                     store.forceStopPlan(review.service, gracefulAttemptToken: token) { forceResult in

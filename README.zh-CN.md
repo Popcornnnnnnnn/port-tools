@@ -4,7 +4,7 @@
   <p><strong>把 localhost 端口还原成项目、应用和服务类型。</strong></p>
   <p>一个本地优先的 macOS 菜单栏工具，用来理解这台 Mac 上已经运行的开发服务。</p>
   <p><a href="README.md">English</a> · <strong>简体中文</strong></p>
-  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">下载 v1.0.9</a></p>
+  <p><a href="https://port-tools.popcornnn.xyz"><strong>port-tools.popcornnn.xyz</strong></a> · <a href="https://github.com/Popcornnnnnnnn/port-tools/releases/latest">下载 v1.0.10</a></p>
   <p>macOS 14+ · 原生 SwiftUI · 自包含 Go 核心 · 仅在本机运行</p>
 </div>
 
@@ -72,7 +72,7 @@ Port Tools 不打算替代开发者已经信任的工具，而是连接它们之
 
 如果运行中的服务从 API 切换成网页，可以在服务菜单或详情页选择**重新探测服务**。探测会更新自动识别结果，并保留手动设置的显示方式。
 
-Port Tools 会拒绝停止 Docker、由 `launchd` 以 `KeepAlive` 托管的 LaunchAgent（并给出可复制的 `launchctl bootout` 或 `brew services stop` 命令）、其他用户的进程、共享运行时、系统服务、桌面应用和同时匹配多个项目的进程。对于独立进程，请先核对命令和 PID。确认后，Port Tools 会重新验证进程身份，发送 `SIGTERM`，并在短暂停留复检后确认监听端口未立即被父进程或守护进程重启。如果未托管服务没有响应，只有进程树和监听端口仍与原计划一致时，才能在单独的 3 秒倒计时后确认发送 `SIGKILL`。
+对当前用户 `~/Library/LaunchAgents/` 下的 LaunchAgent，Port Tools 在停止时会默认通过 `launchctl bootout` 在当前登录会话中卸载它，确保启用 `KeepAlive` 的服务停止后不会自动重启。Port Tools 仍会拒绝停止 Docker、系统级或非当前用户的 `launchd` `KeepAlive` 代理、其他用户的进程、共享运行时、系统服务、桌面应用和同时匹配多个项目的进程。对于独立进程，请先核对命令和 PID。确认后，Port Tools 会重新验证进程与 LaunchAgent 身份，执行卸载或发送 `SIGTERM`，并在短暂停留复检后确认监听端口未立即被父进程或守护进程重启。如果未托管服务没有响应，只有进程树和监听端口仍与原计划一致时，才能在单独的 3 秒倒计时后确认发送 `SIGKILL`。
 
 ## 下载
 
@@ -128,4 +128,4 @@ python3 native/trial/verify.py
 - [打包要求](docs/packaging-requirements.md)
 - [发布与公证流程](docs/releasing.md)
 
-Port Tools 1.0.9 已发布。剩余验收和维护从 [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues) 接续。
+Port Tools 1.0.10 已发布。剩余验收和维护从 [Issues](https://github.com/Popcornnnnnnnn/port-tools/issues) 接续。

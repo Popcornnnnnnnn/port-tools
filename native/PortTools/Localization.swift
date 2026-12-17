@@ -52,6 +52,14 @@ func portToolsStopIssue(_ reason: String?, fallback: String = "The service could
         key = "Port Tools could not verify this process's command safely."
     case "target is a standalone process not linked to a Git repository; verify the command before stopping":
         key = "Not linked to a Git repository. Verify the command and PID below before stopping."
+    case "target is managed by a user LaunchAgent; stopping will unload it via launchctl bootout so it does not restart automatically":
+        key = "Managed by a user LaunchAgent. Stopping will unload it for this login session so it will not restart automatically."
+    case "launchd target identity could not be verified":
+        key = "Could not verify the LaunchAgent target safely. Refresh the inventory and try again."
+    case "target process identity could not be verified":
+        key = "Could not verify every process in this LaunchAgent tree safely. Review the service again."
+    case "LaunchAgent was already unloaded, but its listener is still running":
+        key = "The LaunchAgent was already unloaded, but its listener is still running. Refresh the inventory and try again."
     case "process exited, but a supervisor or parent process restarted a new listener on the same port":
         key = "The process exited, but a supervisor or parent process immediately restarted it on the same port."
     case "launchd manages this service and restarts it automatically":
@@ -88,6 +96,8 @@ func portToolsStopIssue(_ reason: String?, fallback: String = "The service could
             key = "This process appears to be a shared or system service and is protected."
         } else if reason?.hasPrefix("permission denied while signalling PID ") == true {
             key = "macOS denied permission to stop this process."
+        } else if reason?.hasPrefix("failed to unload LaunchAgent ") == true {
+            key = "Could not unload this LaunchAgent."
         } else {
             key = fallback
         }
