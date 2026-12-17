@@ -175,7 +175,11 @@ func launchdJobFromMetadata(meta launchdJobMetadata, depth int) (ManagementRecor
 	default:
 		return ManagementRecord{}, false
 	}
-	if depth > 0 && meta.AbandonProcessGroup && !meta.KeepAlive {
+	// Descendants inherit launchd attribution only from KeepAlive agents that
+	// own their process group; non-KeepAlive launchers (e.g. CI runners, login
+	// scripts) and AbandonProcessGroup session managers do not supervise child
+	// listeners on exit.
+	if depth > 0 && (!meta.KeepAlive || meta.AbandonProcessGroup) {
 		return ManagementRecord{}, false
 	}
 	return ManagementRecord{

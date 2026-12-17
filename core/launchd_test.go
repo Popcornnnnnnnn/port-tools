@@ -121,6 +121,8 @@ func TestResolveLaunchdForPID(t *testing.T) {
 		51517: "com.forge.pi-web",
 		3387:  "application.com.t3tools.t3code.1.2",
 		9000:  "com.superlogical.rex.server",
+		9100:  "actions.runner.org-repo.runner-1",
+		9200:  "com.forge.abandoned-keepalive",
 	}
 	ppids := map[int]int{
 		51390: 1,
@@ -130,6 +132,10 @@ func TestResolveLaunchdForPID(t *testing.T) {
 		42675: 3387, // dev server launched inside T3 Code
 		9000:  1,
 		9001:  9000, // dev server launched inside rex
+		9100:  1,
+		9101:  9100, // test server launched inside non-KeepAlive CI runner
+		9200:  1,
+		9201:  9200, // detached child of AbandonProcessGroup KeepAlive agent
 		7001:  7002, // cycle guard
 		7002:  7001,
 	}
@@ -151,6 +157,23 @@ func TestResolveLaunchdForPID(t *testing.T) {
 				Type:                "LaunchAgent",
 				AbandonProcessGroup: true,
 			}, true
+		case "actions.runner.org-repo.runner-1":
+			return launchdJobMetadata{
+				Label:     label,
+				Domain:    "gui/501",
+				PlistPath: "/Users/runner/Library/LaunchAgents/" + label + ".plist",
+				Type:      "LaunchAgent",
+				KeepAlive: false,
+			}, true
+		case "com.forge.abandoned-keepalive":
+			return launchdJobMetadata{
+				Label:               label,
+				Domain:              "gui/501",
+				PlistPath:           "/Users/forge/Library/LaunchAgents/" + label + ".plist",
+				Type:                "LaunchAgent",
+				KeepAlive:           true,
+				AbandonProcessGroup: true,
+			}, true
 		default:
 			return launchdJobMetadata{}, false
 		}
@@ -167,6 +190,15 @@ func TestResolveLaunchdForPID(t *testing.T) {
 	}
 	if rec, ok := resolveLaunchdForPID(9001, jobs, ppids, inspect); ok {
 		t.Fatalf("child of abandon-process-group agent should not match launchd: %#v", rec)
+	}
+	if rec, ok := resolveLaunchdForPID(9101, jobs, ppids, inspect); ok {
+		t.Fatalf("child of non-KeepAlive CI runner LaunchAgent should not match launchd: %#v", rec)
+	}
+	if rec, ok := resolveLaunchdForPID(9100, jobs, ppids, inspect); !ok || rec.LaunchdLabel != "actions.runner.org-repo.runner-1" || rec.LaunchdKeepAlive {
+		t.Fatalf("direct non-KeepAlive LaunchAgent should still match at depth 0: ok=%t %#v", ok, rec)
+	}
+	if rec, ok := resolveLaunchdForPID(9201, jobs, ppids, inspect); ok {
+		t.Fatalf("child of AbandonProcessGroup KeepAlive agent should not match launchd: %#v", rec)
 	}
 	if rec, ok := resolveLaunchdForPID(7001, jobs, ppids, inspect); ok {
 		t.Fatalf("cyclic ppids should not match launchd: %#v", rec)
