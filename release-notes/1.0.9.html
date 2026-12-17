@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8">
+<h2>Port Tools 1.0.9</h2>
+<p>Port Tools now detects macOS <code>launchd</code> LaunchAgents (including child listeners and Homebrew services) and shows the LaunchAgent label in Service details.</p>
+<p>Stopping a <code>KeepAlive</code> LaunchAgent now explains why killing its process would immediately restart it and provides a copyable <code>launchctl bootout</code> or <code>brew services stop</code> command. Safe stop also detects when another supervisor immediately restarts a killed listener instead of reporting a false stop or offering Force Stop on a dead PID.</p>
+<div lang="zh-CN">
+<p>Port Tools 现可识别 macOS <code>launchd</code> LaunchAgent（包括其子进程监听端口与 Homebrew 服务），并在服务详情和搜索中展示对应标签。</p>
+<p>对启用 <code>KeepAlive</code> 的 LaunchAgent 执行停止时，不再误杀导致立即重启，而是明确说明托管原因并给出可复制的 <code>launchctl bootout</code> 或 <code>brew services stop</code> 命令。同时在停止复检阶段可识别被其他守护进程或父进程立即重启的监听端口，不再误报成功或对已退出 PID 提示强制停止。</p>
+</div>
