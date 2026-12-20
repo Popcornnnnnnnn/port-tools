@@ -1403,6 +1403,16 @@ func TestExtractHTMLTitleIgnoresHTMLComments(t *testing.T) {
 			html: `<!-- İİİ --><script>// <title>nope</title></script><title>Unicode Safe</title>`,
 			want: "Unicode Safe",
 		},
+		{
+			name: "html5 abrupt and bang comment closers before real title",
+			html: `<head><!--><!---><!-- note --!><title>After Comments</title><!-- tail --></head>`,
+			want: "After Comments",
+		},
+		{
+			name: "textarea iframe xmp and math titles are ignored",
+			html: `<body><textarea><title>TA</title></textarea><iframe><title>IF</title></iframe><xmp><title>XMP</title></xmp><math><title>Math</title></math><title>Document Title</title></body>`,
+			want: "Document Title",
+		},
 	}
 
 	for _, tc := range cases {

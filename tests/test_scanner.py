@@ -60,6 +60,9 @@ class HTTPParsingTests(unittest.TestCase):
             b"<style>/* <title>CSS</title> */</style>"
             b"<!-- <title>Comment</title> -->"
             b"<svg><title>Icon</title></svg>"
+            b"<math><title>Formula</title></math>"
+            b"<script /><title>SelfClosedScriptFake</title></script>"
+            b"<style /><title>SelfClosedStyleFake</title></style>"
             b"<title>T3 Code (Beta)</title>"
             b"</head>"
         )

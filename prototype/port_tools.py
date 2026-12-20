@@ -27,7 +27,7 @@ HTTP_STATUS = re.compile(rb"^HTTP/(?:1\.[01]|2) ([1-5][0-9]{2})(?: |\r?$)")
 class _HTMLTitleParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self._skip_depth = {"svg": 0, "template": 0, "noscript": 0}
+        self._skip_depth = {"svg": 0, "math": 0, "template": 0, "noscript": 0}
         self._in_title = False
         self._parts: List[str] = []
         self.title: Optional[str] = None
@@ -46,7 +46,9 @@ class _HTMLTitleParser(HTMLParser):
         if self.title is not None:
             return
         lower = tag.lower()
-        if lower in ("template", "noscript"):
+        if lower in ("script", "style"):
+            self.set_cdata_mode(lower)
+        elif lower in ("template", "noscript"):
             self._skip_depth[lower] += 1
 
     def handle_endtag(self, tag: str) -> None:

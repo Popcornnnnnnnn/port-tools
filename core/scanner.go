@@ -851,6 +851,7 @@ func extractHTMLTitle(body []byte) string {
 	n := len(s)
 	i := 0
 	svgDepth := 0
+	mathDepth := 0
 	templateDepth := 0
 	noscriptDepth := 0
 
@@ -862,11 +863,11 @@ func extractHTMLTitle(body []byte) string {
 		pos := i + lt
 
 		if strings.HasPrefix(s[pos:], "<!--") {
-			end := strings.Index(s[pos+4:], "-->")
+			end := findHTMLCommentEnd(s, pos)
 			if end < 0 {
 				return ""
 			}
-			i = pos + 4 + end + 3
+			i = end
 			continue
 		}
 
@@ -913,14 +914,19 @@ func extractHTMLTitle(body []byte) string {
 		}
 		afterTag := tagEnd + 1
 
-		// Skip raw-text blocks so literal "<title>" in inline JS/CSS cannot masquerade as the page title.
-		if !closing && (tagName == "script" || tagName == "style") {
-			_, nextPos := findHTMLClosingTagBounds(s, afterTag, tagName)
-			if nextPos < 0 {
+		// Skip raw-text / RCDATA blocks so literal "<title>" inside scripts, styles, textareas, etc. cannot masquerade as the page title.
+		if !closing {
+			switch tagName {
+			case "plaintext":
 				return ""
+			case "script", "style", "textarea", "iframe", "xmp", "noembed", "noframes":
+				_, nextPos := findHTMLClosingTagBounds(s, afterTag, tagName)
+				if nextPos < 0 {
+					return ""
+				}
+				i = nextPos
+				continue
 			}
-			i = nextPos
-			continue
 		}
 
 		switch tagName {
@@ -931,6 +937,16 @@ func extractHTMLTitle(body []byte) string {
 				}
 			} else if !selfClosing {
 				svgDepth++
+			}
+			i = afterTag
+			continue
+		case "math":
+			if closing {
+				if mathDepth > 0 {
+					mathDepth--
+				}
+			} else if !selfClosing {
+				mathDepth++
 			}
 			i = afterTag
 			continue
@@ -956,7 +972,7 @@ func extractHTMLTitle(body []byte) string {
 			continue
 		}
 
-		if !closing && svgDepth == 0 && templateDepth == 0 && noscriptDepth == 0 && tagName == "title" {
+		if !closing && svgDepth == 0 && mathDepth == 0 && templateDepth == 0 && noscriptDepth == 0 && tagName == "title" {
 			contentEnd, nextPos := findHTMLClosingTagBounds(s, afterTag, "title")
 			if contentEnd < 0 {
 				return ""
@@ -972,6 +988,31 @@ func extractHTMLTitle(body []byte) string {
 		i = afterTag
 	}
 	return ""
+}
+
+func findHTMLCommentEnd(s string, pos int) int {
+	// pos points at "<!--". Handle HTML5 abrupt closers <!--> and <!---> as well as --> and --!>.
+	start := pos + 4
+	if start >= len(s) {
+		return -1
+	}
+	if s[start] == '>' {
+		return start + 1
+	}
+	if strings.HasPrefix(s[start:], "->") {
+		return start + 2
+	}
+	for k := start; k+2 < len(s); k++ {
+		if s[k] == '-' && s[k+1] == '-' {
+			if s[k+2] == '>' {
+				return k + 3
+			}
+			if s[k+2] == '!' && k+3 < len(s) && s[k+3] == '>' {
+				return k + 4
+			}
+		}
+	}
+	return -1
 }
 
 func isHTMLTagNameChar(b byte) bool {
