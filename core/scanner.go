@@ -25,11 +25,6 @@ import (
 	"time"
 )
 
-var (
-	titlePattern       = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-	htmlCommentPattern = regexp.MustCompile(`(?s)<!--.*?-->`)
-)
-
 var pageCommandHints = []string{
 	"vite", "next dev", "next-server", "webpack-dev-server",
 	"dsh web", "jupyter lab", "jupyter notebook", "streamlit run",
@@ -852,12 +847,256 @@ func probePath(listener discoveredListener, scheme, path string) (*HTTPRecord, [
 }
 
 func extractHTMLTitle(body []byte) string {
-	cleaned := htmlCommentPattern.ReplaceAll(body, nil)
-	match := titlePattern.FindSubmatch(cleaned)
-	if len(match) != 2 {
-		return ""
+	s := string(body)
+	n := len(s)
+	i := 0
+	svgDepth := 0
+	mathDepth := 0
+	templateDepth := 0
+	noscriptDepth := 0
+
+	for i < n {
+		lt := strings.IndexByte(s[i:], '<')
+		if lt < 0 {
+			return ""
+		}
+		pos := i + lt
+
+		if strings.HasPrefix(s[pos:], "<!--") {
+			end := findHTMLCommentEnd(s, pos)
+			if end < 0 {
+				return ""
+			}
+			i = end
+			continue
+		}
+
+		if pos+1 < n && (s[pos+1] == '!' || s[pos+1] == '?') {
+			if hasASCIIPrefixFold(s[pos:], "<![cdata[") {
+				end := strings.Index(s[pos+9:], "]]>")
+				if end < 0 {
+					return ""
+				}
+				i = pos + 9 + end + 3
+				continue
+			}
+			gt := strings.IndexByte(s[pos+2:], '>')
+			if gt < 0 {
+				return ""
+			}
+			i = pos + 2 + gt + 1
+			continue
+		}
+
+		j := pos + 1
+		closing := false
+		if j < n && s[j] == '/' {
+			closing = true
+			j++
+		}
+		nameStart := j
+		for j < n && isHTMLTagNameChar(s[j]) {
+			j++
+		}
+		if j == nameStart {
+			i = pos + 1
+			continue
+		}
+		if j < n && !isHTMLSpace(s[j]) && s[j] != '>' && s[j] != '/' {
+			i = pos + 1
+			continue
+		}
+		tagName := asciiLowerString(s[nameStart:j])
+
+		tagEnd, selfClosing := findHTMLTagEnd(s, j)
+		if tagEnd < 0 {
+			return ""
+		}
+		afterTag := tagEnd + 1
+
+		// Skip raw-text / RCDATA blocks so literal "<title>" inside scripts, styles, textareas, etc. cannot masquerade as the page title.
+		if !closing {
+			switch tagName {
+			case "plaintext":
+				return ""
+			case "script", "style", "textarea", "iframe", "xmp", "noembed", "noframes":
+				_, nextPos := findHTMLClosingTagBounds(s, afterTag, tagName)
+				if nextPos < 0 {
+					return ""
+				}
+				i = nextPos
+				continue
+			}
+		}
+
+		switch tagName {
+		case "svg":
+			if closing {
+				if svgDepth > 0 {
+					svgDepth--
+				}
+			} else if !selfClosing {
+				svgDepth++
+			}
+			i = afterTag
+			continue
+		case "math":
+			if closing {
+				if mathDepth > 0 {
+					mathDepth--
+				}
+			} else if !selfClosing {
+				mathDepth++
+			}
+			i = afterTag
+			continue
+		case "template":
+			if closing {
+				if templateDepth > 0 {
+					templateDepth--
+				}
+			} else {
+				templateDepth++
+			}
+			i = afterTag
+			continue
+		case "noscript":
+			if closing {
+				if noscriptDepth > 0 {
+					noscriptDepth--
+				}
+			} else {
+				noscriptDepth++
+			}
+			i = afterTag
+			continue
+		}
+
+		if !closing && svgDepth == 0 && mathDepth == 0 && templateDepth == 0 && noscriptDepth == 0 && tagName == "title" {
+			contentEnd, nextPos := findHTMLClosingTagBounds(s, afterTag, "title")
+			if contentEnd < 0 {
+				return ""
+			}
+			title := strings.Join(strings.Fields(html.UnescapeString(s[afterTag:contentEnd])), " ")
+			if title != "" {
+				return title
+			}
+			i = nextPos
+			continue
+		}
+
+		i = afterTag
 	}
-	return strings.Join(strings.Fields(html.UnescapeString(string(match[1]))), " ")
+	return ""
+}
+
+func findHTMLCommentEnd(s string, pos int) int {
+	// pos points at "<!--". Handle HTML5 abrupt closers <!--> and <!---> as well as --> and --!>.
+	start := pos + 4
+	if start >= len(s) {
+		return -1
+	}
+	if s[start] == '>' {
+		return start + 1
+	}
+	if strings.HasPrefix(s[start:], "->") {
+		return start + 2
+	}
+	for k := start; k+2 < len(s); k++ {
+		if s[k] == '-' && s[k+1] == '-' {
+			if s[k+2] == '>' {
+				return k + 3
+			}
+			if s[k+2] == '!' && k+3 < len(s) && s[k+3] == '>' {
+				return k + 4
+			}
+		}
+	}
+	return -1
+}
+
+func isHTMLTagNameChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-'
+}
+
+func isHTMLSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+}
+
+func asciiLowerByte(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+func asciiLowerString(s string) string {
+	b := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		b[i] = asciiLowerByte(s[i])
+	}
+	return string(b)
+}
+
+func hasASCIIPrefixFold(s, prefix string) bool {
+	if len(s) < len(prefix) {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		if asciiLowerByte(s[i]) != asciiLowerByte(prefix[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func findHTMLTagEnd(s string, start int) (int, bool) {
+	var quote byte
+	var lastNonSpace byte
+	for k := start; k < len(s); k++ {
+		c := s[k]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+				lastNonSpace = c
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			continue
+		}
+		if c == '>' {
+			return k, lastNonSpace == '/'
+		}
+		if !isHTMLSpace(c) {
+			lastNonSpace = c
+		}
+	}
+	return -1, false
+}
+
+func findHTMLClosingTagBounds(s string, start int, tagName string) (contentEnd int, nextPos int) {
+	i := start
+	for i < len(s) {
+		rel := strings.Index(s[i:], "</")
+		if rel < 0 {
+			return -1, -1
+		}
+		pos := i + rel
+		afterName := pos + 2 + len(tagName)
+		if afterName <= len(s) && hasASCIIPrefixFold(s[pos+2:], tagName) {
+			if afterName == len(s) || isHTMLSpace(s[afterName]) || s[afterName] == '>' || s[afterName] == '/' {
+				gt := strings.IndexByte(s[afterName:], '>')
+				if gt < 0 {
+					return -1, -1
+				}
+				return pos, afterName + gt + 1
+			}
+		}
+		i = pos + 2
+	}
+	return -1, -1
 }
 
 func htmlPage(response *HTTPRecord) bool {

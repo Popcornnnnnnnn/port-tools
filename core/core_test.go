@@ -1359,6 +1359,60 @@ func TestExtractHTMLTitleIgnoresHTMLComments(t *testing.T) {
 			html: `<head><title>  Simple` + "\n" + `Title </title></head>`,
 			want: "Simple Title",
 		},
+		{
+			name: "inline script comment mentioning title tag before real title",
+			html: `<head><script>
+				// Desktop's preload injects branding before page scripts. Titling before the <title> below
+				// parses keeps Electron from reporting the web build's channel to the window first.
+				if (window.desktopBridge) document.title = "T3";
+			</script><!-- comment --><title>T3 Code (Beta)</title></head>`,
+			want: "T3 Code (Beta)",
+		},
+		{
+			name: "inline script string containing full title element",
+			html: `<head><script type="text/javascript">const tpl = "<title>Fake Title</title>";</script><title>Real App</title></head>`,
+			want: "Real App",
+		},
+		{
+			name: "unclosed script truncated at read limit ignores inner fake title",
+			html: `<head><script>const s = "<title>Truncated Script Title</title>"; // cut off before closing script`,
+			want: "",
+		},
+		{
+			name: "style block mentioning title before real title",
+			html: `<head><style>/* <title>CSS Comment</title> */ body::after { content: "<title>CSS</title>"; }</style><TITLE>Styled App</TITLE></head>`,
+			want: "Styled App",
+		},
+		{
+			name: "svg template and noscript titles are ignored",
+			html: `<body><svg><title>Icon</title></svg><template><title>Template</title></template><noscript><title>No JS</title></noscript><title>Page Title</title></body>`,
+			want: "Page Title",
+		},
+		{
+			name: "self closing svg does not swallow later real title",
+			html: `<body><svg viewBox="0 0 10 10" /><title>After SVG</title></body>`,
+			want: "After SVG",
+		},
+		{
+			name: "tag prefix like titlebar is not matched as title",
+			html: `<titlebar>Not a Title</titlebar><title data-expr="a > b">Actual Title</title>`,
+			want: "Actual Title",
+		},
+		{
+			name: "unicode case-expansion characters before script and title",
+			html: `<!-- İİİ --><script>// <title>nope</title></script><title>Unicode Safe</title>`,
+			want: "Unicode Safe",
+		},
+		{
+			name: "html5 abrupt and bang comment closers before real title",
+			html: `<head><!--><!---><!-- note --!><title>After Comments</title><!-- tail --></head>`,
+			want: "After Comments",
+		},
+		{
+			name: "textarea iframe xmp and math titles are ignored",
+			html: `<body><textarea><title>TA</title></textarea><iframe><title>IF</title></iframe><xmp><title>XMP</title></xmp><math><title>Math</title></math><title>Document Title</title></body>`,
+			want: "Document Title",
+		},
 	}
 
 	for _, tc := range cases {
