@@ -52,6 +52,20 @@ class HTTPParsingTests(unittest.TestCase):
         self.assertEqual(response["status"], 200)
         self.assertEqual(response["title"], "Vite App")
 
+    def test_html_title_ignores_script_style_comment_and_svg(self) -> None:
+        response = parse_http_response(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+            b"<head>"
+            b"<script>// Titling before the <title> below\nconst x = '<title>Fake</title>';</script>"
+            b"<style>/* <title>CSS</title> */</style>"
+            b"<!-- <title>Comment</title> -->"
+            b"<svg><title>Icon</title></svg>"
+            b"<title>T3 Code (Beta)</title>"
+            b"</head>"
+        )
+        self.assertIsNotNone(response)
+        self.assertEqual(response["title"], "T3 Code (Beta)")
+
     def test_echoed_request_is_not_http_response(self) -> None:
         self.assertIsNone(
             parse_http_response(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")

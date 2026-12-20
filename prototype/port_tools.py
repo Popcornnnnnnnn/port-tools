@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,56 @@ from typing import Dict, List, Optional, Tuple
 
 
 HTTP_STATUS = re.compile(rb"^HTTP/(?:1\.[01]|2) ([1-5][0-9]{2})(?: |\r?$)")
-TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+class _HTMLTitleParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = {"svg": 0, "template": 0, "noscript": 0}
+        self._in_title = False
+        self._parts: List[str] = []
+        self.title: Optional[str] = None
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if self.title is not None:
+            return
+        lower = tag.lower()
+        if lower in self._skip_depth:
+            self._skip_depth[lower] += 1
+        elif lower == "title" and not any(self._skip_depth.values()):
+            self._in_title = True
+            self._parts = []
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        if self.title is not None:
+            return
+        lower = tag.lower()
+        if lower in ("template", "noscript"):
+            self._skip_depth[lower] += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.title is not None:
+            return
+        lower = tag.lower()
+        if lower in self._skip_depth and self._skip_depth[lower] > 0:
+            self._skip_depth[lower] -= 1
+        elif lower == "title" and self._in_title:
+            self._in_title = False
+            candidate = re.sub(r"\s+", " ", "".join(self._parts)).strip()
+            if candidate:
+                self.title = candidate
+            self._parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title and self.title is None:
+            self._parts.append(data)
+
+
+def extract_html_title(body_text: str) -> Optional[str]:
+    parser = _HTMLTitleParser()
+    parser.feed(body_text)
+    parser.close()
+    return parser.title
 WEB_COMMAND_HINTS = (
     "vite",
     "next dev",
@@ -685,8 +735,7 @@ def parse_http_response(data: bytes) -> Optional[Dict[str, object]]:
         if separator:
             headers[key.decode("latin-1").lower()] = value.decode("latin-1").strip()
     body_text = body.decode("utf-8", errors="replace")
-    title_match = TITLE.search(body_text)
-    title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else None
+    title = extract_html_title(body_text)
     return {
         "status": int(status_match.group(1)),
         "contentType": headers.get("content-type"),
