@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.24.x"
+          go-version-file: portless-helper/go.mod
           cache: false
       - name: Install XcodeGen
         run: brew install xcodegen
